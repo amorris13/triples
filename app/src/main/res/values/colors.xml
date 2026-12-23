@@ -44,6 +44,9 @@
   <color name="color_slowest">#F44336</color>
   <color name="color_timeline_point">#757575</color>
 
+  <color name="warning_banner_background">#FFF9C4</color>
+  <color name="warning_banner_text">#6D5E00</color>
+
   <!-- Semantic colors for dark mode support -->
   <color name="color_separator">#33B5E5</color>
   <color name="color_critical">#FF4444</color>

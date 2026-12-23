@@ -368,6 +368,30 @@ public class ScreenshotTest extends BaseRobolectricTest {
   }
 
   @Test
+  public void testDailyStatisticsAnalysis() {
+    setupCompletedGames();
+    Intent intent =
+        new Intent(ApplicationProvider.getApplicationContext(), StatisticsActivity.class);
+    intent.putExtra(StatisticsActivity.GAME_TYPE, "Daily");
+    try (ActivityScenario<StatisticsActivity> scenario = ActivityScenario.launch(intent)) {
+      onView(withText("Analysis")).perform(click());
+      capture("statistics_daily_analysis");
+    }
+  }
+
+  @Test
+  public void testDailyStatisticsAnalysis_Empty() {
+    Application.getInstance(ApplicationProvider.getApplicationContext()).clearAllData();
+    Intent intent =
+        new Intent(ApplicationProvider.getApplicationContext(), StatisticsActivity.class);
+    intent.putExtra(StatisticsActivity.GAME_TYPE, "Daily");
+    try (ActivityScenario<StatisticsActivity> scenario = ActivityScenario.launch(intent)) {
+      onView(withText("Analysis")).perform(click());
+      capture("statistics_daily_analysis_empty");
+    }
+  }
+
+  @Test
   public void testSettings() {
     try (ActivityScenario<SettingsActivity> scenario =
         ActivityScenario.launch(SettingsActivity.class)) {

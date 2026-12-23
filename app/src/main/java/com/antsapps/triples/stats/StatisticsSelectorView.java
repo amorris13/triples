@@ -18,13 +18,13 @@ import com.google.common.collect.Maps;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
-class StatisticsSelectorView extends FrameLayout {
+public class StatisticsSelectorView extends FrameLayout {
 
-  interface OnPeriodChangeListener {
+  public interface OnPeriodChangeListener {
     void onPeriodChange(Period period);
   }
 
-  interface OnIncludeHintedChangeListener {
+  public interface OnIncludeHintedChangeListener {
     void onIncludeHintedChange(boolean includeHinted);
   }
 
@@ -174,7 +174,7 @@ class StatisticsSelectorView extends FrameLayout {
     mOnIncludeHintedChangeListener = listener;
   }
 
-  protected void setAccentColor(int accentColor) {
+  public void setAccentColor(int accentColor) {
     ((TextView) findViewById(R.id.selector_title)).setTextColor(accentColor);
   }
 

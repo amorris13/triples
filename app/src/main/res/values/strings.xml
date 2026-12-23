@@ -225,4 +225,42 @@
   <string name="pref_feedback_title">Send Feedback</string>
   <string name="no_email_clients">No email clients found.</string>
 
+  <string name="daily_tab_calendar">Calendar</string>
+  <string name="daily_tab_analysis">Analysis</string>
+  <string name="daily_view_analysis">View Analysis</string>
+
+  <string name="daily_analysis_puzzles">Puzzles</string>
+  <string name="daily_analysis_avg_triples">Avg triples</string>
+  <string name="daily_analysis_avg_time">Avg time</string>
+  <string name="daily_analysis_final_triple">Final triple</string>
+
+  <string name="daily_analysis_remaining_title">Find Time by Remaining Triples</string>
+  <string name="daily_analysis_remaining_tooltip">Shows how long it takes to spot the next triple as fewer unfound triples remain on the fixed 15-card board. Finding the very last triple is typically the hardest test of your scanning.</string>
+  <string name="daily_analysis_type_title">Triple Type Order &amp; Speed</string>
+  <string name="daily_analysis_type_tooltip">Because every triple on a Daily board is eventually found, this table compares when and how fast you spot each structure. Avg Order is 0% for the first triple found and 100% for the last. Last % shows how often that type was the final triple holding up completion.</string>
+  <string name="daily_analysis_property_title">Property Blind-Spot Comparison</string>
+  <string name="daily_analysis_property_tooltip">For each card property, compares your average find time and discovery order when all three cards share that property (Same) versus when all three differ (Diff). Spot which visual cues catch your eye fastest.</string>
+
+  <string name="daily_col_remaining">Remaining</string>
+  <string name="daily_col_found">Found</string>
+  <string name="daily_col_avg_order">Avg Order</string>
+  <string name="daily_col_last_pct">Last %</string>
+  <string name="daily_col_same">Same</string>
+  <string name="daily_col_diff">Diff</string>
+  <string name="daily_col_edge">Faster</string>
+
+  <string name="daily_remaining_4_plus">4+ left</string>
+  <string name="daily_remaining_3">3 left</string>
+  <string name="daily_remaining_2">2 left</string>
+  <string name="daily_remaining_1">1 left (last)</string>
+  <string name="daily_remaining_overall">Overall</string>
+
+  <string name="daily_property_same_faster">Same</string>
+  <string name="daily_property_diff_faster">Diff</string>
+  <string name="daily_property_even">Even</string>
+
+  <string name="daily_analysis_empty_title">No completed puzzles to analyze</string>
+  <string name="daily_analysis_empty_subtitle">Complete a Daily Puzzle or adjust your filters above to see your discovery order and speed breakdown.</string>
+  <string name="daily_analysis_partial_warning">Analysis data is only available for %1$d out of %2$d completed puzzles in this period.</string>
+
 </resources>
