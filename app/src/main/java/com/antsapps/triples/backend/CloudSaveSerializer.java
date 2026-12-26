@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
 
 /** Serializes and deserializes game data for cloud storage using Protocol Buffers. */
 public class CloudSaveSerializer {
@@ -15,12 +14,23 @@ public class CloudSaveSerializer {
   public static byte[] serializeClassicCompleted(List<ClassicGame> games) {
     ClassicCompletedData.Builder builder = ClassicCompletedData.newBuilder();
     for (ClassicGame g : games) {
-      builder.addClassicGames(
+      long dateStartedMillis = g.getDateStarted().getTime();
+      ClassicGameSummary.Builder summary =
           ClassicGameSummary.newBuilder()
-              .setDateStartedMillis(g.getDateStarted().getTime())
+              .setDateStartedMillis(dateStartedMillis)
               .setTimeElapsedMillis(g.getTimeElapsed())
-              .setHintsUsed(g.areHintsUsed())
-              .build());
+              .setHintsUsed(g.areHintsUsed());
+      long seedOffset = g.getRandomSeed() - dateStartedMillis;
+      if (seedOffset != 0) {
+        summary.setSeedOffset(seedOffset);
+      }
+      if (!g.getFoundTriples().isEmpty()) {
+        byte[] replay = CompactReplayCodec.encodeClassic(g);
+        if (replay.length > 0) {
+          summary.setReplayData(ByteString.copyFrom(replay));
+        }
+      }
+      builder.addClassicGames(summary.build());
     }
     return builder.build().toByteArray();
   }
@@ -30,18 +40,22 @@ public class CloudSaveSerializer {
     ClassicCompletedData completedData = ClassicCompletedData.parseFrom(data);
     List<ClassicGame> games = new ArrayList<>(completedData.getClassicGamesCount());
     for (ClassicGameSummary summary : completedData.getClassicGamesList()) {
+      long seed = summary.getDateStartedMillis() + summary.getSeedOffset();
+      CompactReplayCodec.DecodedReplay replay =
+          CompactReplayCodec.decodeClassic(
+              seed, summary.getTimeElapsedMillis(), summary.getReplayData().toByteArray());
       games.add(
           new ClassicGame(
               -1,
-              0,
-              Collections.<Card>emptyList(),
-              Collections.<Long>emptyList(),
-              new Deck(Collections.<Card>emptyList()),
+              seed,
+              replay.cardsInPlay,
+              replay.tripleFindTimes,
+              replay.deck,
               summary.getTimeElapsedMillis(),
               new Date(summary.getDateStartedMillis()),
               Game.GameState.COMPLETED,
               summary.getHintsUsed(),
-              Collections.<Set<Card>>emptyList()));
+              replay.foundTriples));
     }
     return games;
   }
@@ -49,12 +63,23 @@ public class CloudSaveSerializer {
   public static byte[] serializeArcadeCompleted(List<ArcadeGame> games) {
     ArcadeCompletedData.Builder builder = ArcadeCompletedData.newBuilder();
     for (ArcadeGame g : games) {
-      builder.addArcadeGames(
+      long dateStartedMillis = g.getDateStarted().getTime();
+      ArcadeGameSummary.Builder summary =
           ArcadeGameSummary.newBuilder()
-              .setDateStartedMillis(g.getDateStarted().getTime())
+              .setDateStartedMillis(dateStartedMillis)
               .setNumTriplesFound(g.getNumTriplesFound())
-              .setHintsUsed(g.areHintsUsed())
-              .build());
+              .setHintsUsed(g.areHintsUsed());
+      long seedOffset = g.getRandomSeed() - dateStartedMillis;
+      if (seedOffset != 0) {
+        summary.setSeedOffset(seedOffset);
+      }
+      if (!g.getFoundTriples().isEmpty()) {
+        byte[] replay = CompactReplayCodec.encodeArcade(g);
+        if (replay.length > 0) {
+          summary.setReplayData(ByteString.copyFrom(replay));
+        }
+      }
+      builder.addArcadeGames(summary.build());
     }
     return builder.build().toByteArray();
   }
@@ -64,19 +89,23 @@ public class CloudSaveSerializer {
     ArcadeCompletedData completedData = ArcadeCompletedData.parseFrom(data);
     List<ArcadeGame> games = new ArrayList<>(completedData.getArcadeGamesCount());
     for (ArcadeGameSummary summary : completedData.getArcadeGamesList()) {
+      long seed = summary.getDateStartedMillis() + summary.getSeedOffset();
+      CompactReplayCodec.DecodedReplay replay =
+          CompactReplayCodec.decodeArcade(
+              seed, summary.getNumTriplesFound(), summary.getReplayData().toByteArray());
       games.add(
           new ArcadeGame(
               -1,
-              0,
-              Collections.<Card>emptyList(),
-              Collections.<Long>emptyList(),
-              new Deck(Collections.<Card>emptyList()),
+              seed,
+              replay.cardsInPlay,
+              replay.tripleFindTimes,
+              replay.deck,
               ArcadeGame.TIME_LIMIT_MS + 100,
               new Date(summary.getDateStartedMillis()),
               Game.GameState.COMPLETED,
               summary.getNumTriplesFound(),
               summary.getHintsUsed(),
-              Collections.<Set<Card>>emptyList()));
+              replay.foundTriples));
     }
     return games;
   }
@@ -84,15 +113,21 @@ public class CloudSaveSerializer {
   public static byte[] serializeDailyCompleted(List<DailyGame> games) {
     DailyCompletedData.Builder builder = DailyCompletedData.newBuilder();
     for (DailyGame g : games) {
-      builder.addDailyGames(
+      DailyGameSummary.Builder summary =
           DailyGameSummary.newBuilder()
               .setGameDay(g.getGameDay().toString())
               .setTimeElapsedMillis(g.getTimeElapsed())
               .setHintsUsed(g.areHintsUsed())
               .setDateCompletedMillis(
                   g.getDateCompleted() != null ? g.getDateCompleted().getTime() : 0)
-              .setNumTriplesFound(g.getNumTriplesFound())
-              .build());
+              .setNumTriplesFound(g.getNumTriplesFound());
+      if (!g.getFoundTriples().isEmpty()) {
+        byte[] replay = CompactReplayCodec.encodeDaily(g);
+        if (replay.length > 0) {
+          summary.setReplayData(ByteString.copyFrom(replay));
+        }
+      }
+      builder.addDailyGames(summary.build());
     }
     return builder.build().toByteArray();
   }
@@ -104,19 +139,22 @@ public class CloudSaveSerializer {
       List<DailyGame> games = new ArrayList<>(completedData.getDailyGamesCount());
       for (DailyGameSummary summary : completedData.getDailyGamesList()) {
         DailyGame.Day gameDay = DailyGame.Day.fromString(summary.getGameDay());
+        CompactReplayCodec.DecodedReplay replay =
+            CompactReplayCodec.decodeDaily(
+                gameDay, summary.getTimeElapsedMillis(), summary.getReplayData().toByteArray());
         games.add(
             new DailyGame(
                 -1,
                 gameDay.getSeed(),
-                createFakeCardsInPlay(),
-                Collections.<Long>emptyList(),
-                new Deck(Collections.<Card>emptyList()),
+                replay.cardsInPlay,
+                replay.tripleFindTimes,
+                replay.deck,
                 summary.getTimeElapsedMillis(),
                 gameDay.getCalendar().getTime(),
                 gameDay,
                 Game.GameState.COMPLETED,
                 summary.getHintsUsed(),
-                Collections.<Set<Card>>emptyList(),
+                replay.foundTriples,
                 summary.getDateCompletedMillis() != 0
                     ? new Date(summary.getDateCompletedMillis())
                     : null));
@@ -254,13 +292,5 @@ public class CloudSaveSerializer {
       default:
         return Game.GameState.STARTING;
     }
-  }
-
-  private static List<Card> createFakeCardsInPlay() {
-    List<Card> cards = new ArrayList<>();
-    for (int i = 0; i < 15; i++) {
-      cards.add(new Card(i / 9, (i / 3) % 3, i % 3, 0));
-    }
-    return cards;
   }
 }

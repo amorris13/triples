@@ -11,8 +11,10 @@ import com.google.common.base.Predicate;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
@@ -319,76 +321,151 @@ public class Application extends OnStateChangedReporter {
   }
 
   /**
-   * Merges the completed Classic games from the cloud into the local list.
+   * Merges the completed Classic games from the cloud into the local list, backfilling analysis
+   * data in either direction.
    *
    * @param cloudGames The list of completed Classic games from the cloud.
-   * @return true if the local list was modified or if the cloud data is stale and should be
-   *     overwritten/deleted.
+   * @return true if the cloud snapshot is missing games or analysis data and should be re-uploaded.
    */
   public boolean mergeClassicCompleted(List<ClassicGame> cloudGames) {
-    boolean changed = false;
-    Set<Long> localDates = new HashSet<>();
+    Map<Long, ClassicGame> localByDate = new HashMap<>();
     for (ClassicGame g : getCompletedClassicGames()) {
-      localDates.add(g.getDateStarted().getTime());
+      localByDate.put(g.getDateStarted().getTime(), g);
     }
+    Set<Long> cloudDates = new HashSet<>();
+    boolean cloudNeedsUpload = false;
     for (ClassicGame cloudGame : cloudGames) {
-      if (!localDates.contains(cloudGame.getDateStarted().getTime())) {
+      long date = cloudGame.getDateStarted().getTime();
+      cloudDates.add(date);
+      ClassicGame local = localByDate.get(date);
+      if (local == null) {
         addClassicGame(cloudGame);
-        changed = true;
+      } else if (local.getFoundTriples().isEmpty() && !cloudGame.getFoundTriples().isEmpty()) {
+        replaceClassicGame(local, cloudGame);
+      } else if (!local.getFoundTriples().isEmpty() && cloudGame.getFoundTriples().isEmpty()) {
+        cloudNeedsUpload = true;
       }
     }
-    return changed;
+    for (Long localDate : localByDate.keySet()) {
+      if (!cloudDates.contains(localDate)) {
+        cloudNeedsUpload = true;
+        break;
+      }
+    }
+    return cloudNeedsUpload;
+  }
+
+  private void replaceClassicGame(ClassicGame local, ClassicGame replacement) {
+    replacement.setId(local.getId());
+    int index = mClassicGames.indexOf(local);
+    if (index >= 0) {
+      mClassicGames.set(index, replacement);
+    } else {
+      mClassicGames.add(replacement);
+    }
+    database.updateClassicGame(replacement);
+    notifyStateChanged();
   }
 
   /**
-   * Merges the completed Arcade games from the cloud into the local list.
+   * Merges the completed Arcade games from the cloud into the local list, backfilling analysis data
+   * in either direction.
    *
    * @param cloudGames The list of completed Arcade games from the cloud.
-   * @return true if the local list was modified or if the cloud data is stale and should be
-   *     overwritten/deleted.
+   * @return true if the cloud snapshot is missing games or analysis data and should be re-uploaded.
    */
   public boolean mergeArcadeCompleted(List<ArcadeGame> cloudGames) {
-    boolean changed = false;
-    Set<Long> localDates = new HashSet<>();
+    Map<Long, ArcadeGame> localByDate = new HashMap<>();
     for (ArcadeGame g : getCompletedArcadeGames()) {
-      localDates.add(g.getDateStarted().getTime());
+      localByDate.put(g.getDateStarted().getTime(), g);
     }
+    Set<Long> cloudDates = new HashSet<>();
+    boolean cloudNeedsUpload = false;
     for (ArcadeGame cloudGame : cloudGames) {
-      if (!localDates.contains(cloudGame.getDateStarted().getTime())) {
+      long date = cloudGame.getDateStarted().getTime();
+      cloudDates.add(date);
+      ArcadeGame local = localByDate.get(date);
+      if (local == null) {
         addArcadeGame(cloudGame);
-        changed = true;
+      } else if (local.getFoundTriples().isEmpty() && !cloudGame.getFoundTriples().isEmpty()) {
+        replaceArcadeGame(local, cloudGame);
+      } else if (!local.getFoundTriples().isEmpty() && cloudGame.getFoundTriples().isEmpty()) {
+        cloudNeedsUpload = true;
       }
     }
-    return changed;
+    for (Long localDate : localByDate.keySet()) {
+      if (!cloudDates.contains(localDate)) {
+        cloudNeedsUpload = true;
+        break;
+      }
+    }
+    return cloudNeedsUpload;
+  }
+
+  private void replaceArcadeGame(ArcadeGame local, ArcadeGame replacement) {
+    replacement.setId(local.getId());
+    int index = mArcadeGames.indexOf(local);
+    if (index >= 0) {
+      mArcadeGames.set(index, replacement);
+    } else {
+      mArcadeGames.add(replacement);
+    }
+    database.updateArcadeGame(replacement);
+    notifyStateChanged();
   }
 
   /**
-   * Merges the completed Daily games from the cloud into the local list.
+   * Merges the completed Daily games from the cloud into the local list, backfilling analysis data
+   * in either direction.
    *
    * @param cloudGames The list of completed Daily games from the cloud.
-   * @return true if the local list was modified or if the cloud data is stale and should be
-   *     overwritten/deleted.
+   * @return true if the cloud snapshot is missing games or analysis data and should be re-uploaded.
    */
   public boolean mergeDailyCompleted(List<DailyGame> cloudGames) {
-    boolean changed = false;
-    Set<Long> localSeeds = new HashSet<>();
+    Map<Long, DailyGame> localCompletedBySeed = new HashMap<>();
     for (DailyGame g : getCompletedDailyGames()) {
-      localSeeds.add(g.getRandomSeed());
+      localCompletedBySeed.put(g.getRandomSeed(), g);
     }
+    Set<Long> cloudSeeds = new HashSet<>();
+    boolean cloudNeedsUpload = false;
     for (DailyGame cloudGame : cloudGames) {
-      if (!localSeeds.contains(cloudGame.getRandomSeed())) {
+      long seed = cloudGame.getRandomSeed();
+      cloudSeeds.add(seed);
+      DailyGame localCompleted = localCompletedBySeed.get(seed);
+      if (localCompleted == null) {
         DailyGame local = getDailyGameByGameDay(cloudGame.getGameDay());
         if (local != null) {
-          // Update local game with cloud data
-          // For simplicity, just delete and re-add or update
           mDailyGames.remove(local);
           database.removeDailyGame(local);
         }
         addDailyGame(cloudGame);
-        changed = true;
+      } else if (localCompleted.getFoundTriples().isEmpty()
+          && !cloudGame.getFoundTriples().isEmpty()) {
+        replaceDailyGame(localCompleted, cloudGame);
+      } else if (!localCompleted.getFoundTriples().isEmpty()
+          && cloudGame.getFoundTriples().isEmpty()) {
+        cloudNeedsUpload = true;
       }
     }
-    return changed;
+    for (Long localSeed : localCompletedBySeed.keySet()) {
+      if (!cloudSeeds.contains(localSeed)) {
+        cloudNeedsUpload = true;
+        break;
+      }
+    }
+    return cloudNeedsUpload;
+  }
+
+  private void replaceDailyGame(DailyGame local, DailyGame replacement) {
+    replacement.setId(local.getId());
+    int index = mDailyGames.indexOf(local);
+    if (index >= 0) {
+      mDailyGames.set(index, replacement);
+    } else {
+      mDailyGames.add(replacement);
+    }
+    database.updateDailyGame(replacement);
+    notifyStateChanged();
   }
 
   /**

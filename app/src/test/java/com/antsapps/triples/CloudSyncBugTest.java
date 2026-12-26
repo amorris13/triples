@@ -206,4 +206,180 @@ public class CloudSyncBugTest extends BaseRobolectricTest {
     // Should still only have one daily game for today
     assertThat(mApplication.getDailyGames()).hasSize(1);
   }
+
+  @Test
+  public void mergeClassicCompleted_backfillsFromCloudWithoutChangingId() {
+    long dateStarted = 5000L;
+    java.util.Set<Card> triple =
+        com.google.common.collect.Sets.newHashSet(
+            new Card(0, 0, 0, 0), new Card(1, 1, 1, 1), new Card(2, 2, 2, 2));
+    ClassicGame localSummary =
+        new ClassicGame(
+            -1,
+            dateStarted,
+            Collections.<Card>emptyList(),
+            Collections.<Long>emptyList(),
+            new Deck(Collections.<Card>emptyList()),
+            10000L,
+            new Date(dateStarted),
+            Game.GameState.COMPLETED,
+            false,
+            Collections.emptyList());
+    mApplication.addClassicGame(localSummary);
+    long originalId = localSummary.getId();
+
+    ClassicGame cloudEnriched =
+        new ClassicGame(
+            -1,
+            dateStarted,
+            Collections.<Card>emptyList(),
+            Collections.singletonList(10000L),
+            new Deck(Collections.<Card>emptyList()),
+            10000L,
+            new Date(dateStarted),
+            Game.GameState.COMPLETED,
+            false,
+            Collections.singletonList(triple));
+
+    boolean cloudNeedsUpload =
+        mApplication.mergeClassicCompleted(Collections.singletonList(cloudEnriched));
+
+    assertThat(cloudNeedsUpload).isFalse();
+    ClassicGame updated = Iterables.getOnlyElement(mApplication.getCompletedClassicGames());
+    assertThat(updated.getId()).isEqualTo(originalId);
+    assertThat(updated.getFoundTriples()).containsExactly(triple);
+  }
+
+  @Test
+  public void mergeClassicCompleted_localHasAnalysisCloudMissing_requestsUpload() {
+    long dateStarted = 6000L;
+    java.util.Set<Card> triple =
+        com.google.common.collect.Sets.newHashSet(
+            new Card(0, 0, 0, 0), new Card(1, 1, 1, 1), new Card(2, 2, 2, 2));
+    ClassicGame localEnriched =
+        new ClassicGame(
+            -1,
+            dateStarted,
+            Collections.<Card>emptyList(),
+            Collections.singletonList(10000L),
+            new Deck(Collections.<Card>emptyList()),
+            10000L,
+            new Date(dateStarted),
+            Game.GameState.COMPLETED,
+            false,
+            Collections.singletonList(triple));
+    mApplication.addClassicGame(localEnriched);
+
+    ClassicGame cloudSummary =
+        new ClassicGame(
+            -1,
+            dateStarted,
+            Collections.<Card>emptyList(),
+            Collections.<Long>emptyList(),
+            new Deck(Collections.<Card>emptyList()),
+            10000L,
+            new Date(dateStarted),
+            Game.GameState.COMPLETED,
+            false,
+            Collections.emptyList());
+
+    boolean cloudNeedsUpload =
+        mApplication.mergeClassicCompleted(Collections.singletonList(cloudSummary));
+
+    assertThat(cloudNeedsUpload).isTrue();
+    ClassicGame kept = Iterables.getOnlyElement(mApplication.getCompletedClassicGames());
+    assertThat(kept.getFoundTriples()).containsExactly(triple);
+  }
+
+  @Test
+  public void mergeArcadeCompleted_backfillsBidirectionally() {
+    long dateStarted = 7000L;
+    java.util.Set<Card> triple =
+        com.google.common.collect.Sets.newHashSet(
+            new Card(0, 0, 0, 0), new Card(1, 1, 1, 1), new Card(2, 2, 2, 2));
+    ArcadeGame localSummary =
+        new ArcadeGame(
+            -1,
+            dateStarted,
+            Collections.<Card>emptyList(),
+            Collections.<Long>emptyList(),
+            new Deck(Collections.<Card>emptyList()),
+            ArcadeGame.TIME_LIMIT_MS + 100,
+            new Date(dateStarted),
+            Game.GameState.COMPLETED,
+            1,
+            false,
+            Collections.emptyList());
+    mApplication.addArcadeGame(localSummary);
+    long originalId = localSummary.getId();
+
+    ArcadeGame cloudEnriched =
+        new ArcadeGame(
+            -1,
+            dateStarted,
+            Collections.<Card>emptyList(),
+            Collections.singletonList(3000L),
+            new Deck(Collections.<Card>emptyList()),
+            ArcadeGame.TIME_LIMIT_MS + 100,
+            new Date(dateStarted),
+            Game.GameState.COMPLETED,
+            1,
+            false,
+            Collections.singletonList(triple));
+
+    assertThat(mApplication.mergeArcadeCompleted(Collections.singletonList(cloudEnriched)))
+        .isFalse();
+    ArcadeGame updated = Iterables.getOnlyElement(mApplication.getCompletedArcadeGames());
+    assertThat(updated.getId()).isEqualTo(originalId);
+    assertThat(updated.getFoundTriples()).containsExactly(triple);
+
+    // Local has enriched, cloud is empty -> requests upload
+    assertThat(mApplication.mergeArcadeCompleted(Collections.emptyList())).isTrue();
+  }
+
+  @Test
+  public void mergeDailyCompleted_backfillsFromCloudAndRequestsUploadWhenLocalEnriched() {
+    DailyGame.Day day = new DailyGame.Day(2026, 5, 10);
+    java.util.List<Card> realBoard = DailyGame.generateCardsForDay(day);
+    java.util.List<java.util.Set<Card>> allTriples = Game.getAllValidTriples(realBoard);
+    DailyGame localSummary =
+        new DailyGame(
+            -1,
+            day.getSeed(),
+            realBoard,
+            Collections.<Long>emptyList(),
+            new Deck(Collections.<Card>emptyList()),
+            20000L,
+            day.getCalendar().getTime(),
+            day,
+            Game.GameState.COMPLETED,
+            false,
+            Collections.emptyList(),
+            new Date());
+    mApplication.addDailyGame(localSummary);
+    long originalId = localSummary.getId();
+
+    DailyGame cloudEnriched =
+        new DailyGame(
+            -1,
+            day.getSeed(),
+            realBoard,
+            Collections.nCopies(allTriples.size(), 5000L),
+            new Deck(Collections.<Card>emptyList()),
+            20000L,
+            day.getCalendar().getTime(),
+            day,
+            Game.GameState.COMPLETED,
+            false,
+            allTriples,
+            new Date());
+
+    assertThat(mApplication.mergeDailyCompleted(Collections.singletonList(cloudEnriched)))
+        .isFalse();
+    DailyGame updated = mApplication.getDailyGameByGameDay(day);
+    assertThat(updated.getId()).isEqualTo(originalId);
+    assertThat(updated.getFoundTriples()).isEqualTo(allTriples);
+
+    assertThat(mApplication.mergeDailyCompleted(Collections.singletonList(localSummary))).isTrue();
+  }
 }
