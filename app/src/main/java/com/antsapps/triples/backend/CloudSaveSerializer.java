@@ -4,6 +4,7 @@ import com.google.protobuf.ByteString;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.List;
 
@@ -11,9 +12,45 @@ import java.util.List;
 public class CloudSaveSerializer {
   private static final String TAG = "CloudSaveSerializer";
 
+  /** Serialized payload and metadata produced for completed game snapshots. */
+  public static final class SerializationResult {
+    public final byte[] data;
+    public final int totalGames;
+    public final int gamesWithReplay;
+    public final int replaysDroppedForSize;
+    public final int gamesDroppedForSize;
+    public final boolean truncatedForSize;
+
+    public SerializationResult(
+        byte[] data,
+        int totalGames,
+        int gamesWithReplay,
+        int replaysDroppedForSize,
+        int gamesDroppedForSize,
+        boolean truncatedForSize) {
+      this.data = data;
+      this.totalGames = totalGames;
+      this.gamesWithReplay = gamesWithReplay;
+      this.replaysDroppedForSize = replaysDroppedForSize;
+      this.gamesDroppedForSize = gamesDroppedForSize;
+      this.truncatedForSize = truncatedForSize;
+    }
+  }
+
   public static byte[] serializeClassicCompleted(List<ClassicGame> games) {
-    ClassicCompletedData.Builder builder = ClassicCompletedData.newBuilder();
-    for (ClassicGame g : games) {
+    return serializeClassicCompleted(games, Integer.MAX_VALUE).data;
+  }
+
+  public static SerializationResult serializeClassicCompleted(
+      List<ClassicGame> games, int maxBytes) {
+    List<ClassicGameSummary> summaries = new ArrayList<>(games.size());
+    int[] entryWireSizes = new int[games.size()];
+    boolean[] hasReplay = new boolean[games.size()];
+    int totalSize = 0;
+    int gamesWithReplay = 0;
+
+    for (int i = 0; i < games.size(); i++) {
+      ClassicGame g = games.get(i);
       long dateStartedMillis = g.getDateStarted().getTime();
       ClassicGameSummary.Builder summary =
           ClassicGameSummary.newBuilder()
@@ -28,11 +65,67 @@ public class CloudSaveSerializer {
         byte[] replay = CompactReplayCodec.encodeClassic(g);
         if (replay.length > 0) {
           summary.setReplayData(ByteString.copyFrom(replay));
+          hasReplay[i] = true;
+          gamesWithReplay++;
         }
       }
-      builder.addClassicGames(summary.build());
+      ClassicGameSummary built = summary.build();
+      summaries.add(built);
+      int wireSize = repeatedField1EntryWireSize(built.getSerializedSize());
+      entryWireSizes[i] = wireSize;
+      totalSize += wireSize;
     }
-    return builder.build().toByteArray();
+
+    int replaysDropped = 0;
+    int gamesDropped = 0;
+    boolean[] omitted = new boolean[games.size()];
+
+    if (maxBytes > 0 && totalSize > maxBytes) {
+      List<Integer> oldestFirst =
+          indicesSortedOldestFirst(
+              games.size(),
+              (a, b) ->
+                  Long.compare(
+                      games.get(a).getDateStarted().getTime(),
+                      games.get(b).getDateStarted().getTime()));
+
+      for (int idx : oldestFirst) {
+        if (totalSize <= maxBytes) break;
+        if (hasReplay[idx]) {
+          ClassicGameSummary stripped = summaries.get(idx).toBuilder().clearReplayData().build();
+          int newWireSize = repeatedField1EntryWireSize(stripped.getSerializedSize());
+          totalSize -= (entryWireSizes[idx] - newWireSize);
+          entryWireSizes[idx] = newWireSize;
+          summaries.set(idx, stripped);
+          hasReplay[idx] = false;
+          replaysDropped++;
+          gamesWithReplay--;
+        }
+      }
+
+      for (int idx : oldestFirst) {
+        if (totalSize <= maxBytes) break;
+        omitted[idx] = true;
+        totalSize -= entryWireSizes[idx];
+        gamesDropped++;
+      }
+    }
+
+    ClassicCompletedData.Builder builder = ClassicCompletedData.newBuilder();
+    for (int i = 0; i < summaries.size(); i++) {
+      if (!omitted[i]) {
+        builder.addClassicGames(summaries.get(i));
+      }
+    }
+    byte[] data = builder.build().toByteArray();
+    boolean truncated = replaysDropped > 0 || gamesDropped > 0;
+    return new SerializationResult(
+        data,
+        games.size() - gamesDropped,
+        gamesWithReplay,
+        replaysDropped,
+        gamesDropped,
+        truncated);
   }
 
   public static List<ClassicGame> deserializeClassicCompleted(byte[] data) throws IOException {
@@ -61,8 +154,18 @@ public class CloudSaveSerializer {
   }
 
   public static byte[] serializeArcadeCompleted(List<ArcadeGame> games) {
-    ArcadeCompletedData.Builder builder = ArcadeCompletedData.newBuilder();
-    for (ArcadeGame g : games) {
+    return serializeArcadeCompleted(games, Integer.MAX_VALUE).data;
+  }
+
+  public static SerializationResult serializeArcadeCompleted(List<ArcadeGame> games, int maxBytes) {
+    List<ArcadeGameSummary> summaries = new ArrayList<>(games.size());
+    int[] entryWireSizes = new int[games.size()];
+    boolean[] hasReplay = new boolean[games.size()];
+    int totalSize = 0;
+    int gamesWithReplay = 0;
+
+    for (int i = 0; i < games.size(); i++) {
+      ArcadeGame g = games.get(i);
       long dateStartedMillis = g.getDateStarted().getTime();
       ArcadeGameSummary.Builder summary =
           ArcadeGameSummary.newBuilder()
@@ -77,11 +180,67 @@ public class CloudSaveSerializer {
         byte[] replay = CompactReplayCodec.encodeArcade(g);
         if (replay.length > 0) {
           summary.setReplayData(ByteString.copyFrom(replay));
+          hasReplay[i] = true;
+          gamesWithReplay++;
         }
       }
-      builder.addArcadeGames(summary.build());
+      ArcadeGameSummary built = summary.build();
+      summaries.add(built);
+      int wireSize = repeatedField1EntryWireSize(built.getSerializedSize());
+      entryWireSizes[i] = wireSize;
+      totalSize += wireSize;
     }
-    return builder.build().toByteArray();
+
+    int replaysDropped = 0;
+    int gamesDropped = 0;
+    boolean[] omitted = new boolean[games.size()];
+
+    if (maxBytes > 0 && totalSize > maxBytes) {
+      List<Integer> oldestFirst =
+          indicesSortedOldestFirst(
+              games.size(),
+              (a, b) ->
+                  Long.compare(
+                      games.get(a).getDateStarted().getTime(),
+                      games.get(b).getDateStarted().getTime()));
+
+      for (int idx : oldestFirst) {
+        if (totalSize <= maxBytes) break;
+        if (hasReplay[idx]) {
+          ArcadeGameSummary stripped = summaries.get(idx).toBuilder().clearReplayData().build();
+          int newWireSize = repeatedField1EntryWireSize(stripped.getSerializedSize());
+          totalSize -= (entryWireSizes[idx] - newWireSize);
+          entryWireSizes[idx] = newWireSize;
+          summaries.set(idx, stripped);
+          hasReplay[idx] = false;
+          replaysDropped++;
+          gamesWithReplay--;
+        }
+      }
+
+      for (int idx : oldestFirst) {
+        if (totalSize <= maxBytes) break;
+        omitted[idx] = true;
+        totalSize -= entryWireSizes[idx];
+        gamesDropped++;
+      }
+    }
+
+    ArcadeCompletedData.Builder builder = ArcadeCompletedData.newBuilder();
+    for (int i = 0; i < summaries.size(); i++) {
+      if (!omitted[i]) {
+        builder.addArcadeGames(summaries.get(i));
+      }
+    }
+    byte[] data = builder.build().toByteArray();
+    boolean truncated = replaysDropped > 0 || gamesDropped > 0;
+    return new SerializationResult(
+        data,
+        games.size() - gamesDropped,
+        gamesWithReplay,
+        replaysDropped,
+        gamesDropped,
+        truncated);
   }
 
   public static List<ArcadeGame> deserializeArcadeCompleted(byte[] data) throws IOException {
@@ -111,8 +270,18 @@ public class CloudSaveSerializer {
   }
 
   public static byte[] serializeDailyCompleted(List<DailyGame> games) {
-    DailyCompletedData.Builder builder = DailyCompletedData.newBuilder();
-    for (DailyGame g : games) {
+    return serializeDailyCompleted(games, Integer.MAX_VALUE).data;
+  }
+
+  public static SerializationResult serializeDailyCompleted(List<DailyGame> games, int maxBytes) {
+    List<DailyGameSummary> summaries = new ArrayList<>(games.size());
+    int[] entryWireSizes = new int[games.size()];
+    boolean[] hasReplay = new boolean[games.size()];
+    int totalSize = 0;
+    int gamesWithReplay = 0;
+
+    for (int i = 0; i < games.size(); i++) {
+      DailyGame g = games.get(i);
       DailyGameSummary.Builder summary =
           DailyGameSummary.newBuilder()
               .setGameDay(g.getGameDay().toString())
@@ -125,11 +294,91 @@ public class CloudSaveSerializer {
         byte[] replay = CompactReplayCodec.encodeDaily(g);
         if (replay.length > 0) {
           summary.setReplayData(ByteString.copyFrom(replay));
+          hasReplay[i] = true;
+          gamesWithReplay++;
         }
       }
-      builder.addDailyGames(summary.build());
+      DailyGameSummary built = summary.build();
+      summaries.add(built);
+      int wireSize = repeatedField1EntryWireSize(built.getSerializedSize());
+      entryWireSizes[i] = wireSize;
+      totalSize += wireSize;
     }
-    return builder.build().toByteArray();
+
+    int replaysDropped = 0;
+    int gamesDropped = 0;
+    boolean[] omitted = new boolean[games.size()];
+
+    if (maxBytes > 0 && totalSize > maxBytes) {
+      List<Integer> oldestFirst =
+          indicesSortedOldestFirst(
+              games.size(),
+              (a, b) -> games.get(a).getGameDay().compareTo(games.get(b).getGameDay()));
+
+      for (int idx : oldestFirst) {
+        if (totalSize <= maxBytes) break;
+        if (hasReplay[idx]) {
+          DailyGameSummary stripped = summaries.get(idx).toBuilder().clearReplayData().build();
+          int newWireSize = repeatedField1EntryWireSize(stripped.getSerializedSize());
+          totalSize -= (entryWireSizes[idx] - newWireSize);
+          entryWireSizes[idx] = newWireSize;
+          summaries.set(idx, stripped);
+          hasReplay[idx] = false;
+          replaysDropped++;
+          gamesWithReplay--;
+        }
+      }
+
+      for (int idx : oldestFirst) {
+        if (totalSize <= maxBytes) break;
+        omitted[idx] = true;
+        totalSize -= entryWireSizes[idx];
+        gamesDropped++;
+      }
+    }
+
+    DailyCompletedData.Builder builder = DailyCompletedData.newBuilder();
+    for (int i = 0; i < summaries.size(); i++) {
+      if (!omitted[i]) {
+        builder.addDailyGames(summaries.get(i));
+      }
+    }
+    byte[] data = builder.build().toByteArray();
+    boolean truncated = replaysDropped > 0 || gamesDropped > 0;
+    return new SerializationResult(
+        data,
+        games.size() - gamesDropped,
+        gamesWithReplay,
+        replaysDropped,
+        gamesDropped,
+        truncated);
+  }
+
+  private static List<Integer> indicesSortedOldestFirst(int count, Comparator<Integer> comparator) {
+    List<Integer> indices = new ArrayList<>(count);
+    for (int i = 0; i < count; i++) {
+      indices.add(i);
+    }
+    indices.sort(
+        (a, b) -> {
+          int cmp = comparator.compare(a, b);
+          return cmp != 0 ? cmp : Integer.compare(a, b);
+        });
+    return indices;
+  }
+
+  private static int repeatedField1EntryWireSize(int messageSerializedSize) {
+    return 1 + varintSize(messageSerializedSize) + messageSerializedSize;
+  }
+
+  private static int varintSize(int value) {
+    int size = 1;
+    int v = value;
+    while ((v & ~0x7F) != 0) {
+      size++;
+      v >>>= 7;
+    }
+    return size;
   }
 
   public static List<DailyGame> deserializeDailyCompleted(byte[] data) throws IOException {

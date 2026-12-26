@@ -1,1 +1,2 @@
 - Cloud saves now compactly preserve completed game replay data so Analysis tabs work across devices.
+- Cloud saves and syncs now run in the background with automatic size-limit protection and error logging.
