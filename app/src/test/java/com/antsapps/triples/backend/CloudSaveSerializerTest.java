@@ -387,6 +387,318 @@ public class CloudSaveSerializerTest {
     assertThat(restored.get(0).getFoundTriples()).isEmpty();
   }
 
+  @Test
+  public void testClassicCompletedBudgetUnderLimit_keepsAllReplays() throws IOException {
+    List<ClassicGame> games = new ArrayList<>();
+    for (int i = 0; i < 4; i++) {
+      long date = 1700000000000L + i * 60_000L;
+      games.add(buildFullClassicGame(date, date));
+    }
+
+    byte[] unbounded = CloudSaveSerializer.serializeClassicCompleted(games);
+    CloudSaveSerializer.SerializationResult result =
+        CloudSaveSerializer.serializeClassicCompleted(games, unbounded.length);
+
+    assertThat(result.data).hasLength(unbounded.length);
+    assertThat(result.totalGames).isEqualTo(4);
+    assertThat(result.gamesWithReplay).isEqualTo(4);
+    assertThat(result.replaysDroppedForSize).isEqualTo(0);
+    assertThat(result.gamesDroppedForSize).isEqualTo(0);
+    assertThat(result.truncatedForSize).isFalse();
+  }
+
+  @Test
+  public void testClassicCompletedBudgetOverflow_stripsOldestReplaysFirst() throws IOException {
+    List<ClassicGame> chronological = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      long date = 1700000000000L + i * 60_000L;
+      chronological.add(buildFullClassicGame(date, date));
+    }
+    // Pass in unsorted order to verify trimming is strictly based on dateStarted, not list index.
+    List<ClassicGame> unsorted =
+        Arrays.asList(
+            chronological.get(3),
+            chronological.get(0),
+            chronological.get(4),
+            chronological.get(1),
+            chronological.get(2));
+
+    List<ClassicGame> summaryOnly = new ArrayList<>();
+    for (ClassicGame g : chronological) {
+      summaryOnly.add(classicSummaryOnly(g));
+    }
+    int summaryOnlySize = CloudSaveSerializer.serializeClassicCompleted(summaryOnly).length;
+    int twoNewestWithReplaySize =
+        CloudSaveSerializer.serializeClassicCompleted(
+                Arrays.asList(
+                    summaryOnly.get(0),
+                    summaryOnly.get(1),
+                    summaryOnly.get(2),
+                    chronological.get(3),
+                    chronological.get(4)))
+            .length;
+    int fullSize = CloudSaveSerializer.serializeClassicCompleted(unsorted).length;
+    assertThat(twoNewestWithReplaySize).isGreaterThan(summaryOnlySize);
+    assertThat(twoNewestWithReplaySize).isLessThan(fullSize);
+
+    CloudSaveSerializer.SerializationResult result =
+        CloudSaveSerializer.serializeClassicCompleted(unsorted, twoNewestWithReplaySize);
+
+    assertThat(result.data.length).isAtMost(twoNewestWithReplaySize);
+    assertThat(result.truncatedForSize).isTrue();
+    assertThat(result.replaysDroppedForSize).isEqualTo(3);
+    assertThat(result.gamesDroppedForSize).isEqualTo(0);
+    assertThat(result.totalGames).isEqualTo(5);
+    assertThat(result.gamesWithReplay).isEqualTo(2);
+
+    List<ClassicGame> restored = CloudSaveSerializer.deserializeClassicCompleted(result.data);
+    assertThat(restored).hasSize(5);
+    restored.sort(
+        (a, b) -> Long.compare(a.getDateStarted().getTime(), b.getDateStarted().getTime()));
+    for (int i = 0; i < 3; i++) {
+      assertThat(restored.get(i).getFoundTriples()).isEmpty();
+      assertThat(restored.get(i).getTimeElapsed()).isEqualTo(chronological.get(i).getTimeElapsed());
+    }
+    for (int i = 3; i < 5; i++) {
+      assertThat(restored.get(i).getFoundTriples())
+          .isEqualTo(chronological.get(i).getFoundTriples());
+    }
+  }
+
+  @Test
+  public void testClassicCompletedExtremeBudget_dropsOldestGamesAfterReplays() throws IOException {
+    List<ClassicGame> chronological = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      long date = 1700000000000L + i * 60_000L;
+      chronological.add(buildFullClassicGame(date, date));
+    }
+    List<ClassicGame> unsorted =
+        Arrays.asList(
+            chronological.get(4),
+            chronological.get(1),
+            chronological.get(3),
+            chronological.get(0),
+            chronological.get(2));
+
+    int twoSummariesSize =
+        CloudSaveSerializer.serializeClassicCompleted(
+                Arrays.asList(
+                    classicSummaryOnly(chronological.get(3)),
+                    classicSummaryOnly(chronological.get(4))))
+            .length;
+
+    CloudSaveSerializer.SerializationResult result =
+        CloudSaveSerializer.serializeClassicCompleted(unsorted, twoSummariesSize);
+
+    assertThat(result.data.length).isAtMost(twoSummariesSize);
+    assertThat(result.truncatedForSize).isTrue();
+    assertThat(result.replaysDroppedForSize).isEqualTo(5);
+    assertThat(result.gamesDroppedForSize).isEqualTo(3);
+    assertThat(result.totalGames).isEqualTo(2);
+    assertThat(result.gamesWithReplay).isEqualTo(0);
+
+    List<ClassicGame> restored = CloudSaveSerializer.deserializeClassicCompleted(result.data);
+    assertThat(restored).hasSize(2);
+    restored.sort(
+        (a, b) -> Long.compare(a.getDateStarted().getTime(), b.getDateStarted().getTime()));
+    assertThat(restored.get(0).getDateStarted().getTime())
+        .isEqualTo(chronological.get(3).getDateStarted().getTime());
+    assertThat(restored.get(1).getDateStarted().getTime())
+        .isEqualTo(chronological.get(4).getDateStarted().getTime());
+  }
+
+  @Test
+  public void testArcadeCompletedBudgetOverflow_stripsOldestReplaysFirst() throws IOException {
+    List<ArcadeGame> chronological = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      long date = 1700001000000L + i * 60_000L;
+      chronological.add(buildArcadeGame(date, date, 12));
+    }
+    List<ArcadeGame> unsorted =
+        Arrays.asList(
+            chronological.get(2),
+            chronological.get(4),
+            chronological.get(0),
+            chronological.get(3),
+            chronological.get(1));
+
+    List<ArcadeGame> summaryOnly = new ArrayList<>();
+    for (ArcadeGame g : chronological) {
+      summaryOnly.add(arcadeSummaryOnly(g));
+    }
+    int budget =
+        CloudSaveSerializer.serializeArcadeCompleted(
+                Arrays.asList(
+                    summaryOnly.get(0),
+                    summaryOnly.get(1),
+                    summaryOnly.get(2),
+                    chronological.get(3),
+                    chronological.get(4)))
+            .length;
+
+    CloudSaveSerializer.SerializationResult result =
+        CloudSaveSerializer.serializeArcadeCompleted(unsorted, budget);
+
+    assertThat(result.data.length).isAtMost(budget);
+    assertThat(result.truncatedForSize).isTrue();
+    assertThat(result.replaysDroppedForSize).isEqualTo(3);
+    assertThat(result.gamesDroppedForSize).isEqualTo(0);
+    assertThat(result.totalGames).isEqualTo(5);
+    assertThat(result.gamesWithReplay).isEqualTo(2);
+
+    List<ArcadeGame> restored = CloudSaveSerializer.deserializeArcadeCompleted(result.data);
+    assertThat(restored).hasSize(5);
+    restored.sort(
+        (a, b) -> Long.compare(a.getDateStarted().getTime(), b.getDateStarted().getTime()));
+    for (int i = 0; i < 3; i++) {
+      assertThat(restored.get(i).getFoundTriples()).isEmpty();
+      assertThat(restored.get(i).getNumTriplesFound())
+          .isEqualTo(chronological.get(i).getNumTriplesFound());
+    }
+    for (int i = 3; i < 5; i++) {
+      assertThat(restored.get(i).getFoundTriples())
+          .isEqualTo(chronological.get(i).getFoundTriples());
+    }
+  }
+
+  @Test
+  public void testDailyCompletedBudgetOverflow_stripsOldestDayReplaysFirst() throws IOException {
+    List<DailyGame> chronological =
+        Arrays.asList(
+            buildDailyGame(new DailyGame.Day(2026, 3, 1)),
+            buildDailyGame(new DailyGame.Day(2026, 3, 2)),
+            buildDailyGame(new DailyGame.Day(2026, 3, 3)),
+            buildDailyGame(new DailyGame.Day(2026, 3, 4)),
+            buildDailyGame(new DailyGame.Day(2026, 3, 5)));
+    List<DailyGame> unsorted =
+        Arrays.asList(
+            chronological.get(3),
+            chronological.get(0),
+            chronological.get(4),
+            chronological.get(2),
+            chronological.get(1));
+
+    DailyCompletedData fullDaily =
+        DailyCompletedData.parseFrom(CloudSaveSerializer.serializeDailyCompleted(chronological));
+    DailyCompletedData.Builder expectedBuilder = DailyCompletedData.newBuilder();
+    for (int i = 0; i < fullDaily.getDailyGamesCount(); i++) {
+      DailyGameSummary summary = fullDaily.getDailyGames(i);
+      if (i < 3) {
+        summary = summary.toBuilder().clearReplayData().build();
+      }
+      expectedBuilder.addDailyGames(summary);
+    }
+    int budget = expectedBuilder.build().toByteArray().length;
+
+    CloudSaveSerializer.SerializationResult result =
+        CloudSaveSerializer.serializeDailyCompleted(unsorted, budget);
+
+    assertThat(result.data.length).isAtMost(budget);
+    assertThat(result.truncatedForSize).isTrue();
+    assertThat(result.replaysDroppedForSize).isEqualTo(3);
+    assertThat(result.gamesDroppedForSize).isEqualTo(0);
+    assertThat(result.totalGames).isEqualTo(5);
+    assertThat(result.gamesWithReplay).isEqualTo(2);
+
+    List<DailyGame> restored = CloudSaveSerializer.deserializeDailyCompleted(result.data);
+    assertThat(restored).hasSize(5);
+    restored.sort((a, b) -> a.getGameDay().compareTo(b.getGameDay()));
+    for (int i = 0; i < 3; i++) {
+      assertThat(restored.get(i).getFoundTriples()).isEmpty();
+      assertThat(restored.get(i).getCardsInPlay()).hasSize(15);
+      assertThat(restored.get(i).getCardsInPlay())
+          .containsExactlyElementsIn(chronological.get(i).getCardsInPlay())
+          .inOrder();
+    }
+    for (int i = 3; i < 5; i++) {
+      assertThat(restored.get(i).getFoundTriples())
+          .isEqualTo(chronological.get(i).getFoundTriples());
+      assertThat(restored.get(i).getCardsInPlay()).hasSize(15);
+    }
+  }
+
+  private static ClassicGame classicSummaryOnly(ClassicGame g) {
+    return new ClassicGame(
+        g.getId(),
+        g.getRandomSeed(),
+        Collections.<Card>emptyList(),
+        Collections.<Long>emptyList(),
+        new Deck(Collections.<Card>emptyList()),
+        g.getTimeElapsed(),
+        g.getDateStarted(),
+        Game.GameState.COMPLETED,
+        g.areHintsUsed(),
+        Collections.emptyList());
+  }
+
+  private static ArcadeGame arcadeSummaryOnly(ArcadeGame g) {
+    return new ArcadeGame(
+        g.getId(),
+        g.getRandomSeed(),
+        Collections.<Card>emptyList(),
+        Collections.<Long>emptyList(),
+        new Deck(Collections.<Card>emptyList()),
+        g.getTimeElapsed(),
+        g.getDateStarted(),
+        Game.GameState.COMPLETED,
+        g.getNumTriplesFound(),
+        g.areHintsUsed(),
+        Collections.emptyList());
+  }
+
+  private static ArcadeGame buildArcadeGame(long seed, long dateStarted, int steps) {
+    Deck deck = new Deck(new java.util.Random(seed));
+    List<Card> board = com.google.common.collect.Lists.newArrayList();
+    Game.initCardsInPlayStatic(board, deck);
+    List<Set<Card>> found = new ArrayList<>();
+    List<Long> times = new ArrayList<>();
+    long t = 0;
+    for (int i = 0; i < steps; i++) {
+      Set<Card> choice = Game.getAllValidTriples(board).get(0);
+      t += 3200;
+      found.add(choice);
+      times.add(t);
+      Game.updateBoardStatic(board, deck, choice);
+      deck.readdCards(choice.toArray(new Card[0]));
+    }
+    return new ArcadeGame(
+        1,
+        seed,
+        board,
+        times,
+        deck,
+        ArcadeGame.TIME_LIMIT_MS + 100,
+        new Date(dateStarted),
+        Game.GameState.COMPLETED,
+        steps,
+        false,
+        found);
+  }
+
+  private static DailyGame buildDailyGame(DailyGame.Day day) {
+    List<Card> realBoard = DailyGame.generateCardsForDay(day);
+    List<Set<Card>> allTriples = Game.getAllValidTriples(realBoard);
+    List<Long> times = new ArrayList<>();
+    long t = 0;
+    for (int i = 0; i < allTriples.size(); i++) {
+      t += 4321;
+      times.add(t);
+    }
+    return new DailyGame(
+        1,
+        day.getSeed(),
+        realBoard,
+        times,
+        new Deck(Collections.<Card>emptyList()),
+        t,
+        day.getCalendar().getTime(),
+        day,
+        Game.GameState.COMPLETED,
+        false,
+        allTriples,
+        new Date(day.getCalendar().getTimeInMillis() + 10_000L));
+  }
+
   private static ClassicGame buildFullClassicGame(long seed, long dateStarted) {
     Deck deck = new Deck(new java.util.Random(seed));
     List<Card> board = com.google.common.collect.Lists.newArrayList();
