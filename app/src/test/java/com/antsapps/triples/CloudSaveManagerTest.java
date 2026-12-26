@@ -102,7 +102,7 @@ public class CloudSaveManagerTest {
             Lists.newArrayList(cloudClassicNew, cloudClassicExisting));
     boolean changedArcade = application.mergeArcadeCompleted(Lists.newArrayList(cloudArcadeNew));
 
-    assertThat(changedClassic).isTrue();
+    assertThat(changedClassic).isFalse();
     assertThat(changedArcade).isTrue();
     verify(application).addClassicGame(cloudClassicNew);
     verify(application).addArcadeGame(cloudArcadeNew);

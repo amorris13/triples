@@ -16,12 +16,19 @@ message ClassicGameSummary {
   int64 date_started_millis = 1;
   int64 time_elapsed_millis = 2;
   bool hints_used = 3;
+  // Seed delta (seed - date_started_millis). 0 bytes on wire when equal.
+  // Needed because createFromSeed(currentTimeMillis()) and now() can differ by >=1ms.
+  sint64 seed_offset = 4;
+  // Versioned compact replay payload (bit-packed choices + 100ms delta varints).
+  bytes replay_data = 5;
 }
 
 message ArcadeGameSummary {
   int64 date_started_millis = 1;
   int32 num_triples_found = 2;
   bool hints_used = 3;
+  sint64 seed_offset = 4;
+  bytes replay_data = 5;
 }
 
 message DailyGameSummary {
@@ -30,6 +37,7 @@ message DailyGameSummary {
   bool hints_used = 3;
   int64 date_completed_millis = 4;
   int32 num_triples_found = 5;
+  bytes replay_data = 6;
 }
 
 message ClassicCompletedData {

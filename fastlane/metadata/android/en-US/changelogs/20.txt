@@ -1,0 +1,1 @@
+- Cloud saves now compactly preserve completed game replay data so Analysis tabs work across devices.

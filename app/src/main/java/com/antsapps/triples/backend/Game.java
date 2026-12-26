@@ -309,6 +309,10 @@ public abstract class Game implements Comparable<Game>, OnValidTripleSelectedLis
   }
 
   protected void initCardsInPlay(List<Card> cardsInPlay, Deck deck) {
+    initCardsInPlayStatic(cardsInPlay, deck);
+  }
+
+  static void initCardsInPlayStatic(List<Card> cardsInPlay, Deck deck) {
     while (cardsInPlay.size() < MIN_CARDS_IN_PLAY
         || getAValidTriple(cardsInPlay, Collections.<Card>emptySet()) == null) {
       for (int i = 0; i < 3; i++) {
@@ -319,6 +323,10 @@ public abstract class Game implements Comparable<Game>, OnValidTripleSelectedLis
 
   protected void updateBoard(
       List<Card> cardsInPlay, Deck deck, Set<Card> foundTriple, Random random) {
+    updateBoardStatic(cardsInPlay, deck, foundTriple);
+  }
+
+  static void updateBoardStatic(List<Card> cardsInPlay, Deck deck, Set<Card> foundTriple) {
     for (Card card : foundTriple) {
       int index = cardsInPlay.indexOf(card);
       if (index != -1) {

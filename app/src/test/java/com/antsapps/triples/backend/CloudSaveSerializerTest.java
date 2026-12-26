@@ -243,4 +243,176 @@ public class CloudSaveSerializerTest {
     byte[] data = builder.build().toByteArray();
     CloudSaveSerializer.deserializeDailyGameState(data);
   }
+
+  @Test
+  public void testClassicCompletedWithReplayAndSeedOffset() throws IOException {
+    long dateStarted = 1700000000000L;
+    long seed = dateStarted - 3L; // negative offset (and test arbitrary seed too)
+    ClassicGame game = buildFullClassicGame(seed, dateStarted);
+
+    byte[] serialized =
+        CloudSaveSerializer.serializeClassicCompleted(Collections.singletonList(game));
+    List<ClassicGame> deserialized = CloudSaveSerializer.deserializeClassicCompleted(serialized);
+
+    assertThat(deserialized).hasSize(1);
+    ClassicGame restored = deserialized.get(0);
+    assertThat(restored.getRandomSeed()).isEqualTo(seed);
+    assertThat(restored.getDateStarted().getTime()).isEqualTo(dateStarted);
+    assertThat(restored.getFoundTriples()).isEqualTo(game.getFoundTriples());
+    assertThat(restored.reconstruct()).hasSize(game.getFoundTriples().size());
+    assertThat(restored.getFinalBoardState()).containsExactlyElementsIn(game.getFinalBoardState());
+  }
+
+  @Test
+  public void testClassicCompletedLegacySummaryOnlyStillParses() throws IOException {
+    ClassicCompletedData legacy =
+        ClassicCompletedData.newBuilder()
+            .addClassicGames(
+                ClassicGameSummary.newBuilder()
+                    .setDateStartedMillis(1700000000000L)
+                    .setTimeElapsedMillis(95000L)
+                    .setHintsUsed(true)
+                    .build())
+            .build();
+
+    List<ClassicGame> restored =
+        CloudSaveSerializer.deserializeClassicCompleted(legacy.toByteArray());
+    assertThat(restored).hasSize(1);
+    assertThat(restored.get(0).getTimeElapsed()).isEqualTo(95000L);
+    assertThat(restored.get(0).areHintsUsed()).isTrue();
+    assertThat(restored.get(0).getFoundTriples()).isEmpty();
+  }
+
+  @Test
+  public void testArcadeCompletedWithReplayAndSeedOffset() throws IOException {
+    long dateStarted = 1700000000000L;
+    long seed = dateStarted + 5L;
+    Deck deck = new Deck(new java.util.Random(seed));
+    List<Card> board = com.google.common.collect.Lists.newArrayList();
+    Game.initCardsInPlayStatic(board, deck);
+    List<Set<Card>> found = new ArrayList<>();
+    List<Long> times = new ArrayList<>();
+    long t = 0;
+    for (int i = 0; i < 12; i++) {
+      Set<Card> choice = Game.getAllValidTriples(board).get(0);
+      t += 3200;
+      found.add(choice);
+      times.add(t);
+      Game.updateBoardStatic(board, deck, choice);
+      deck.readdCards(choice.toArray(new Card[0]));
+    }
+    ArcadeGame game =
+        new ArcadeGame(
+            1,
+            seed,
+            board,
+            times,
+            deck,
+            ArcadeGame.TIME_LIMIT_MS + 100,
+            new Date(dateStarted),
+            Game.GameState.COMPLETED,
+            12,
+            false,
+            found);
+
+    byte[] serialized =
+        CloudSaveSerializer.serializeArcadeCompleted(Collections.singletonList(game));
+    List<ArcadeGame> deserialized = CloudSaveSerializer.deserializeArcadeCompleted(serialized);
+
+    assertThat(deserialized).hasSize(1);
+    ArcadeGame restored = deserialized.get(0);
+    assertThat(restored.getRandomSeed()).isEqualTo(seed);
+    assertThat(restored.getFoundTriples()).isEqualTo(found);
+    assertThat(restored.getTripleFindTimes()).hasSize(12);
+    assertThat(restored.getFinalBoardState()).containsExactlyElementsIn(board);
+  }
+
+  @Test
+  public void testDailyCompletedWithReplayRestoresRealBoard() throws IOException {
+    DailyGame.Day day = new DailyGame.Day(2026, 3, 11);
+    List<Card> realBoard = DailyGame.generateCardsForDay(day);
+    List<Set<Card>> allTriples = Game.getAllValidTriples(realBoard);
+    List<Long> times = new ArrayList<>();
+    long t = 0;
+    for (int i = 0; i < allTriples.size(); i++) {
+      t += 4321;
+      times.add(t);
+    }
+    DailyGame game =
+        new DailyGame(
+            1,
+            day.getSeed(),
+            realBoard,
+            times,
+            new Deck(Collections.<Card>emptyList()),
+            t,
+            day.getCalendar().getTime(),
+            day,
+            Game.GameState.COMPLETED,
+            false,
+            allTriples,
+            new Date(2000000));
+
+    byte[] serialized =
+        CloudSaveSerializer.serializeDailyCompleted(Collections.singletonList(game));
+    List<DailyGame> deserialized = CloudSaveSerializer.deserializeDailyCompleted(serialized);
+
+    assertThat(deserialized).hasSize(1);
+    DailyGame restored = deserialized.get(0);
+    assertThat(restored.getCardsInPlay()).containsExactlyElementsIn(realBoard).inOrder();
+    assertThat(restored.getTotalTriplesCount()).isEqualTo(allTriples.size());
+    assertThat(restored.getFoundTriples()).isEqualTo(allTriples);
+    assertThat(restored.getTripleFindTimes().get(allTriples.size() - 1)).isEqualTo(t);
+  }
+
+  @Test
+  public void testDailyCompletedLegacySummaryRestoresRealBoard() throws IOException {
+    DailyGame.Day day = new DailyGame.Day(2026, 3, 11);
+    List<Card> realBoard = DailyGame.generateCardsForDay(day);
+    DailyCompletedData legacy =
+        DailyCompletedData.newBuilder()
+            .addDailyGames(
+                DailyGameSummary.newBuilder()
+                    .setGameDay(day.toString())
+                    .setTimeElapsedMillis(45000)
+                    .setHintsUsed(false)
+                    .setDateCompletedMillis(2000000)
+                    .setNumTriplesFound(Game.getAllValidTriples(realBoard).size())
+                    .build())
+            .build();
+
+    List<DailyGame> restored = CloudSaveSerializer.deserializeDailyCompleted(legacy.toByteArray());
+    assertThat(restored).hasSize(1);
+    assertThat(restored.get(0).getCardsInPlay()).containsExactlyElementsIn(realBoard).inOrder();
+    assertThat(restored.get(0).getFoundTriples()).isEmpty();
+  }
+
+  private static ClassicGame buildFullClassicGame(long seed, long dateStarted) {
+    Deck deck = new Deck(new java.util.Random(seed));
+    List<Card> board = com.google.common.collect.Lists.newArrayList();
+    Game.initCardsInPlayStatic(board, deck);
+    List<Set<Card>> found = new ArrayList<>();
+    List<Long> times = new ArrayList<>();
+    long t = 0;
+    while (true) {
+      List<Set<Card>> valid = Game.getAllValidTriples(board);
+      if (valid.isEmpty()) break;
+      Set<Card> choice = valid.get(0);
+      t += 2345;
+      found.add(choice);
+      times.add(t);
+      Game.updateBoardStatic(board, deck, choice);
+    }
+    return new ClassicGame(
+        1,
+        seed,
+        board,
+        times,
+        deck,
+        t,
+        new Date(dateStarted),
+        Game.GameState.COMPLETED,
+        false,
+        found);
+  }
 }

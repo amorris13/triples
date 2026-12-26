@@ -121,11 +121,9 @@ public class DailyGame extends Game {
         < STREAK_BUFFER_MILLIS;
   }
 
-  public static DailyGame createFromDay(Day day) {
-    long seed = day.getSeed();
-    Random random = new Random(seed);
+  public static List<Card> generateCardsForDay(Day day) {
+    Random random = new Random(day.getSeed());
     List<Card> cardsInPlay = Lists.newArrayList();
-    List<Set<Card>> allTriples;
 
     while (true) {
       cardsInPlay.clear();
@@ -133,16 +131,17 @@ public class DailyGame extends Game {
       for (int i = 0; i < 15; i++) {
         cardsInPlay.add(deck.getNextCard());
       }
-      allTriples = Game.getAllValidTriples(cardsInPlay);
-      if (allTriples.size() >= 4) {
-        break;
+      if (Game.getAllValidTriples(cardsInPlay).size() >= 4) {
+        return cardsInPlay;
       }
     }
+  }
 
+  public static DailyGame createFromDay(Day day) {
     return new DailyGame(
         -1,
-        seed,
-        cardsInPlay,
+        day.getSeed(),
+        generateCardsForDay(day),
         Collections.<Long>emptyList(),
         new Deck(Collections.<Card>emptyList()),
         0,
