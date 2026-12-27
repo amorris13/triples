@@ -13,21 +13,25 @@
     android:layout_height="wrap_content"
     android:layout_width="match_parent"
     android:orientation="horizontal"
-    android:gravity="center"
-    android:padding="4dp"
-    >
+    android:gravity="center_vertical"
+    android:paddingTop="8dp"
+    android:paddingBottom="4dp">
 
-    <com.google.android.gms.common.SignInButton
+    <com.google.android.material.button.MaterialButton
       android:id="@+id/sign_in_button"
+      style="@style/Widget.Material3.Button.OutlinedButton.Icon"
       android:layout_width="wrap_content"
-      android:layout_height="wrap_content" />
+      android:layout_height="wrap_content"
+      android:text="@string/account_sign_in"
+      app:icon="@drawable/ic_play_games"
+      app:iconPadding="8dp" />
 
     <TextView
       android:layout_width="0dp"
       android:layout_weight="1"
       android:layout_height="wrap_content"
       android:text="@string/sign_in_why"
-      android:layout_marginLeft="10dp"
+      android:layout_marginStart="12dp"
       android:textColor="@color/color_text_secondary" />
 
   </LinearLayout>

@@ -1,11 +1,10 @@
 package com.antsapps.triples;
 
-import android.content.Intent;
+import android.app.Activity;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.MenuItem;
 import android.view.View;
-import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
@@ -16,18 +15,10 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.preference.PreferenceManager;
 import com.antsapps.triples.backend.Application;
 import com.antsapps.triples.backend.OnStateChangedListener;
-import com.google.android.gms.auth.api.signin.GoogleSignIn;
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount;
-import com.google.android.gms.auth.api.signin.GoogleSignInClient;
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions;
+import com.google.android.gms.games.GamesSignInClient;
 import com.google.android.gms.games.PlayGames;
-import com.google.android.gms.games.PlayGamesSdk;
-import com.google.android.gms.tasks.Task;
+import com.google.android.gms.games.PlayersClient;
 import com.google.firebase.analytics.FirebaseAnalytics;
-import com.google.firebase.auth.AuthCredential;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.auth.GoogleAuthProvider;
 
 public abstract class BaseTriplesActivity extends AppCompatActivity {
 
@@ -35,11 +26,36 @@ public abstract class BaseTriplesActivity extends AppCompatActivity {
     void onSignInStateChanged(boolean signedInAndConnected);
   }
 
+  interface PlayGamesClientProvider {
+    GamesSignInClient getGamesSignInClient(Activity activity);
+
+    PlayersClient getPlayersClient(Activity activity);
+  }
+
+  private static final PlayGamesClientProvider DEFAULT_PLAY_GAMES_CLIENT_PROVIDER =
+      new PlayGamesClientProvider() {
+        @Override
+        public GamesSignInClient getGamesSignInClient(Activity activity) {
+          return PlayGames.getGamesSignInClient(activity);
+        }
+
+        @Override
+        public PlayersClient getPlayersClient(Activity activity) {
+          return PlayGames.getPlayersClient(activity);
+        }
+      };
+
+  static PlayGamesClientProvider sPlayGamesClientProvider = DEFAULT_PLAY_GAMES_CLIENT_PROVIDER;
+  @Nullable private static String sPlayerDisplayName;
+
+  static void resetPlayGamesForTesting() {
+    sPlayGamesClientProvider = DEFAULT_PLAY_GAMES_CLIENT_PROVIDER;
+    sPlayerDisplayName = null;
+  }
+
   private static final String TAG = "SignInActivity";
-  private static final int RC_SIGN_IN = 9001;
 
   protected FirebaseAnalytics mFirebaseAnalytics;
-  private FirebaseAuth mFirebaseAuth;
   protected boolean mIsSignedIn = false;
   private boolean mIsSyncing = false;
   private OnStateChangedListener mOnStateChangedListener;
@@ -50,9 +66,7 @@ public abstract class BaseTriplesActivity extends AppCompatActivity {
   protected void onCreate(@Nullable Bundle savedInstanceState) {
     applyTheme();
     super.onCreate(savedInstanceState);
-    PlayGamesSdk.initialize(this);
 
-    mFirebaseAuth = FirebaseAuth.getInstance();
     mFirebaseAnalytics = FirebaseAnalytics.getInstance(this);
   }
 
@@ -129,86 +143,55 @@ public abstract class BaseTriplesActivity extends AppCompatActivity {
   }
 
   private void signInSilently() {
-    if (PreferenceManager.getDefaultSharedPreferences(this)
-        .getBoolean(getString(R.string.pref_explicit_sign_out), false)) {
-      Log.d(TAG, "signInSilently: skipping because user explicitly signed out");
-      return;
-    }
-    PlayGames.getGamesSignInClient(this)
+    sPlayGamesClientProvider
+        .getGamesSignInClient(this)
         .isAuthenticated()
         .addOnCompleteListener(
             task -> {
-              boolean isAuthenticated = (task.isSuccessful() && task.getResult().isAuthenticated());
+              if (isFinishing() || isDestroyed()) {
+                return;
+              }
+              boolean isAuthenticated =
+                  task.isSuccessful()
+                      && task.getResult() != null
+                      && task.getResult().isAuthenticated();
               if (isAuthenticated) {
                 Log.d(TAG, "signInSilently: success");
+                boolean wasSignedIn = mIsSignedIn;
                 mIsSignedIn = true;
-                mFirebaseAnalytics.logEvent(AnalyticsConstants.Event.SIGN_IN, null);
+                if (!wasSignedIn) {
+                  mFirebaseAnalytics.logEvent(AnalyticsConstants.Event.SIGN_IN, null);
+                }
+                fetchCurrentPlayer();
                 onSignInSucceeded();
-                // We still want to sign into Firebase if possible.
-                // PGS v2 doesn't give us the ID token directly for Firebase.
-                // For now, we prioritize PGS v2 migration.
-                fetchTokenAndSignInToFirebase();
               } else {
                 Log.d(TAG, "signInSilently: failure");
                 mIsSignedIn = false;
+                sPlayerDisplayName = null;
                 onSignInFailed();
               }
             });
   }
 
-  private void fetchTokenAndSignInToFirebase() {
-    GoogleSignInOptions gso =
-        new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_GAMES_SIGN_IN)
-            .requestEmail()
-            .requestProfile()
-            .requestIdToken(getString(R.string.default_web_client_id))
-            .build();
-    GoogleSignInClient googleSignInClient = GoogleSignIn.getClient(this, gso);
-    googleSignInClient
-        .silentSignIn()
+  private void fetchCurrentPlayer() {
+    sPlayGamesClientProvider
+        .getPlayersClient(this)
+        .getCurrentPlayer()
         .addOnCompleteListener(
-            this,
             task -> {
-              if (task.isSuccessful()) {
-                GoogleSignInAccount account = task.getResult();
-                firebaseAuthWithGoogle(account);
+              if (isFinishing() || isDestroyed() || !mIsSignedIn) {
+                return;
               }
-            });
-  }
-
-  @Override
-  public void onActivityResult(int requestCode, int resultCode, Intent data) {
-    super.onActivityResult(requestCode, resultCode, data);
-
-    if (requestCode == RC_SIGN_IN) {
-      Task<GoogleSignInAccount> task = GoogleSignIn.getSignedInAccountFromIntent(data);
-      if (task.isSuccessful()) {
-        firebaseAuthWithGoogle(task.getResult());
-        signInSilently();
-      }
-    }
-  }
-
-  private void firebaseAuthWithGoogle(GoogleSignInAccount acct) {
-    Log.d(TAG, "firebaseAuthWithGoogle:" + acct.getId());
-
-    AuthCredential credential = GoogleAuthProvider.getCredential(acct.getIdToken(), null);
-    mFirebaseAuth
-        .signInWithCredential(credential)
-        .addOnCompleteListener(
-            this,
-            task -> {
-              if (task.isSuccessful()) {
-                // Sign in success, update UI with the signed-in user's information
-                Log.d(TAG, "signInWithCredential:success");
-                FirebaseUser user = mFirebaseAuth.getCurrentUser();
-                onSignInSucceeded();
+              if (task.isSuccessful() && task.getResult() != null) {
+                String displayName = task.getResult().getDisplayName();
+                if (displayName != null && !displayName.isEmpty()) {
+                  sPlayerDisplayName = displayName;
+                  if (mSignInListener != null) {
+                    mSignInListener.onSignInStateChanged(isSignedIn());
+                  }
+                }
               } else {
-                // If sign in fails, display a message to the user.
-                Log.w(TAG, "signInWithCredential:failure", task.getException());
-                Toast.makeText(
-                        BaseTriplesActivity.this, "Authentication failed.", Toast.LENGTH_SHORT)
-                    .show();
+                Log.w(TAG, "fetchCurrentPlayer: failure", task.getException());
               }
             });
   }
@@ -254,59 +237,38 @@ public abstract class BaseTriplesActivity extends AppCompatActivity {
   }
 
   public void signIn() {
-    PreferenceManager.getDefaultSharedPreferences(this)
-        .edit()
-        .putBoolean(getString(R.string.pref_explicit_sign_out), false)
-        .apply();
-    PlayGames.getGamesSignInClient(this)
+    sPlayGamesClientProvider
+        .getGamesSignInClient(this)
         .signIn()
         .addOnCompleteListener(
             task -> {
-              if (task.isSuccessful() && task.getResult().isAuthenticated()) {
+              if (isFinishing() || isDestroyed()) {
+                return;
+              }
+              boolean isAuthenticated =
+                  task.isSuccessful()
+                      && task.getResult() != null
+                      && task.getResult().isAuthenticated();
+              if (isAuthenticated) {
                 mIsSignedIn = true;
+                mFirebaseAnalytics.logEvent(AnalyticsConstants.Event.SIGN_IN, null);
+                fetchCurrentPlayer();
                 onSignInSucceeded();
               } else {
                 mIsSignedIn = false;
+                sPlayerDisplayName = null;
                 onSignInFailed();
               }
             });
   }
 
   public boolean isSignedIn() {
-    return mIsSignedIn || mFirebaseAuth.getCurrentUser() != null;
-  }
-
-  protected void signOut() {
-    PreferenceManager.getDefaultSharedPreferences(this)
-        .edit()
-        .putBoolean(getString(R.string.pref_explicit_sign_out), true)
-        .apply();
-    // Note: PGS v2 does not support programmatic sign out.
-    // We can sign out from Firebase.
-    mFirebaseAuth.signOut();
-    mFirebaseAnalytics.logEvent(AnalyticsConstants.Event.SIGN_OUT, null);
-    mIsSignedIn = false;
-    onSignOut();
+    return mIsSignedIn;
   }
 
   @Nullable
   public String getSignedInUserInfo() {
-    FirebaseUser user = mFirebaseAuth.getCurrentUser();
-    if (user != null) {
-      if (user.getEmail() != null && !user.getEmail().isEmpty()) {
-        return user.getEmail();
-      }
-      if (user.getDisplayName() != null && !user.getDisplayName().isEmpty()) {
-        return user.getDisplayName();
-      }
-    }
-    return null;
-  }
-
-  protected void onSignOut() {
-    if (mSignInListener != null) {
-      mSignInListener.onSignInStateChanged(isSignedIn());
-    }
+    return mIsSignedIn ? sPlayerDisplayName : null;
   }
 
   @Override

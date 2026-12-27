@@ -55,6 +55,9 @@ class StatisticsGamesServicesView extends FrameLayout
 
   @Override
   public void onClick(View view) {
+    if (mActivity == null) {
+      return;
+    }
     if (view.getId() == R.id.sign_in_button) {
       // start the asynchronous sign in flow
       mActivity.signIn();

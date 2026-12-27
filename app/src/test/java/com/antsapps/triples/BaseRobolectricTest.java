@@ -24,5 +24,6 @@ public abstract class BaseRobolectricTest {
     }
     Application.setTimeProvider(new SystemTimeProvider());
     Application.getInstance(context).clearAllData();
+    BaseTriplesActivity.resetPlayGamesForTesting();
   }
 }
