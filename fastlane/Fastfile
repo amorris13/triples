@@ -17,6 +17,24 @@ platform :android do
     )
   end
 
+  desc "Build and upload to Google Play Production"
+  lane :production do
+    gradle(
+      task: "bundle",
+      build_type: "Release"
+    )
+    rollout = ENV["ROLLOUT"]
+    rollout = "1.0" if rollout.nil? || rollout.strip.empty?
+    upload_to_play_store(
+      track: 'production',
+      rollout: rollout,
+      aab: 'app/build/outputs/bundle/release/app-release.aab',
+      skip_upload_metadata: false,
+      skip_upload_images: false,
+      skip_upload_screenshots: true
+    )
+  end
+
   desc "Build and distribute to Firebase"
   lane :distribute do
     gradle(
