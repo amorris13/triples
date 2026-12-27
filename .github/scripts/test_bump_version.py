@@ -32,11 +32,12 @@ class BumpVersionTest(unittest.TestCase):
   def tearDown(self) -> None:
     self.temp_dir.cleanup()
 
-  def test_auto_bump_copy_of_real_gradle(self) -> None:
+  def test_auto_bump_with_missing_next_uses_default_changelog(self) -> None:
     result = bump_version.bump_version(
         gradle_file=self.gradle_file,
         changelogs_dir=self.changelogs_dir,
     )
+    note_file = self.changelogs_dir / "22.txt"
     self.assertEqual(
         result,
         {
@@ -44,7 +45,9 @@ class BumpVersionTest(unittest.TestCase):
             "new_version_code": "22",
             "old_version_name": "2.1.6",
             "new_version_name": "2.1.7",
-            "changelog_path": "",
+            "changelog_path": note_file.as_posix(),
+            "next_changelog_path": "",
+            "changelog_source": "default",
         },
     )
     expected = self.real_gradle_content.replace(
@@ -55,7 +58,100 @@ class BumpVersionTest(unittest.TestCase):
         1,
     )
     self.assertEqual(self.gradle_file.read_text(encoding="utf-8"), expected)
-    self.assertFalse(self.changelogs_dir.exists())
+    self.assertEqual(
+        note_file.read_text(encoding="utf-8"),
+        "- Bug fixes and performance improvements.\n",
+    )
+    self.assertFalse((self.changelogs_dir / "next.txt").exists())
+
+  def test_auto_bump_with_empty_next_uses_default_without_modifying_next(self) -> None:
+    self.changelogs_dir.mkdir(parents=True)
+    next_file = self.changelogs_dir / "next.txt"
+    next_file.write_text("", encoding="utf-8")
+
+    result = bump_version.bump_version(
+        gradle_file=self.gradle_file,
+        changelogs_dir=self.changelogs_dir,
+    )
+    note_file = self.changelogs_dir / "22.txt"
+    self.assertEqual(result["changelog_source"], "default")
+    self.assertEqual(result["changelog_path"], note_file.as_posix())
+    self.assertEqual(result["next_changelog_path"], "")
+    self.assertEqual(
+        note_file.read_text(encoding="utf-8"),
+        "- Bug fixes and performance improvements.\n",
+    )
+    self.assertEqual(next_file.read_text(encoding="utf-8"), "")
+
+  def test_whitespace_only_next_uses_default_and_clears_next(self) -> None:
+    self.changelogs_dir.mkdir(parents=True)
+    next_file = self.changelogs_dir / "next.txt"
+    next_file.write_text("  \n\t\n", encoding="utf-8")
+
+    result = bump_version.bump_version(
+        gradle_file=self.gradle_file,
+        changelogs_dir=self.changelogs_dir,
+    )
+    note_file = self.changelogs_dir / "22.txt"
+    self.assertEqual(result["changelog_source"], "default")
+    self.assertEqual(result["next_changelog_path"], next_file.as_posix())
+    self.assertEqual(
+        note_file.read_text(encoding="utf-8"),
+        "- Bug fixes and performance improvements.\n",
+    )
+    self.assertEqual(next_file.read_text(encoding="utf-8"), "")
+
+  def test_populated_next_is_promoted_and_cleared(self) -> None:
+    self.changelogs_dir.mkdir(parents=True)
+    next_file = self.changelogs_dir / "next.txt"
+    notes = "- Added dark mode polish\n- Reduced cloud sync latency"
+    next_file.write_text(f"\n  {notes}  \n", encoding="utf-8")
+
+    result = bump_version.bump_version(
+        gradle_file=self.gradle_file,
+        changelogs_dir=self.changelogs_dir,
+    )
+    note_file = self.changelogs_dir / "22.txt"
+    self.assertEqual(result["changelog_source"], "next")
+    self.assertEqual(result["changelog_path"], note_file.as_posix())
+    self.assertEqual(result["next_changelog_path"], next_file.as_posix())
+    self.assertEqual(note_file.read_text(encoding="utf-8"), notes + "\n")
+    self.assertEqual(next_file.read_text(encoding="utf-8"), "")
+
+  def test_next_too_long_fails_without_modifying_files(self) -> None:
+    self.changelogs_dir.mkdir(parents=True)
+    next_file = self.changelogs_dir / "next.txt"
+    long_notes = "z" * 501
+    next_file.write_text(long_notes, encoding="utf-8")
+
+    with self.assertRaisesRegex(ValueError, "500"):
+      bump_version.bump_version(
+          gradle_file=self.gradle_file,
+          changelogs_dir=self.changelogs_dir,
+      )
+    self.assertEqual(
+        self.gradle_file.read_text(encoding="utf-8"), self.real_gradle_content
+    )
+    self.assertEqual(next_file.read_text(encoding="utf-8"), long_notes)
+    self.assertFalse((self.changelogs_dir / "22.txt").exists())
+
+  def test_release_notes_override_beats_next_even_if_next_too_long(self) -> None:
+    self.changelogs_dir.mkdir(parents=True)
+    next_file = self.changelogs_dir / "next.txt"
+    next_file.write_text("z" * 600, encoding="utf-8")
+
+    notes = "- Fixed crash on startup\n- Improved cloud sync"
+    result = bump_version.bump_version(
+        gradle_file=self.gradle_file,
+        changelogs_dir=self.changelogs_dir,
+        release_notes=f"  {notes}  ",
+    )
+    note_file = self.changelogs_dir / "22.txt"
+    self.assertEqual(result["changelog_source"], "override")
+    self.assertEqual(result["changelog_path"], note_file.as_posix())
+    self.assertEqual(result["next_changelog_path"], next_file.as_posix())
+    self.assertEqual(note_file.read_text(encoding="utf-8"), notes + "\n")
+    self.assertEqual(next_file.read_text(encoding="utf-8"), "")
 
   def test_explicit_version_name_override(self) -> None:
     result = bump_version.bump_version(
@@ -71,34 +167,11 @@ class BumpVersionTest(unittest.TestCase):
         '        versionName System.getenv("VERSION_NAME") ?: "2.2.0"\n', content
     )
 
-  def test_release_notes_written_with_trailing_newline(self) -> None:
-    notes = "- Fixed crash on startup\n- Improved cloud sync"
-    result = bump_version.bump_version(
-        gradle_file=self.gradle_file,
-        changelogs_dir=self.changelogs_dir,
-        release_notes=f"  {notes}  ",
-    )
-    note_file = self.changelogs_dir / "22.txt"
-    self.assertTrue(note_file.exists())
-    self.assertEqual(result["changelog_path"], note_file.as_posix())
-    self.assertEqual(note_file.read_text(encoding="utf-8"), notes + "\n")
-
-  def test_empty_release_notes_preserves_existing_changelog(self) -> None:
+  def test_release_notes_too_long_fails_without_modifying_files(self) -> None:
     self.changelogs_dir.mkdir(parents=True)
-    existing = self.changelogs_dir / "22.txt"
-    existing.write_text("- Pre-existing release note\n", encoding="utf-8")
+    next_file = self.changelogs_dir / "next.txt"
+    next_file.write_text("- Pending item\n", encoding="utf-8")
 
-    result = bump_version.bump_version(
-        gradle_file=self.gradle_file,
-        changelogs_dir=self.changelogs_dir,
-        release_notes="   ",
-    )
-    self.assertEqual(result["changelog_path"], "")
-    self.assertEqual(
-        existing.read_text(encoding="utf-8"), "- Pre-existing release note\n"
-    )
-
-  def test_release_notes_too_long_fails_without_modifying_gradle(self) -> None:
     with self.assertRaisesRegex(ValueError, "500"):
       bump_version.bump_version(
           gradle_file=self.gradle_file,
@@ -108,7 +181,8 @@ class BumpVersionTest(unittest.TestCase):
     self.assertEqual(
         self.gradle_file.read_text(encoding="utf-8"), self.real_gradle_content
     )
-    self.assertFalse(self.changelogs_dir.exists())
+    self.assertEqual(next_file.read_text(encoding="utf-8"), "- Pending item\n")
+    self.assertFalse((self.changelogs_dir / "22.txt").exists())
 
   def test_release_notes_exactly_500_chars_succeeds(self) -> None:
     notes = "a" * 500
@@ -118,6 +192,7 @@ class BumpVersionTest(unittest.TestCase):
         release_notes=notes,
     )
     note_file = Path(result["changelog_path"])
+    self.assertEqual(result["changelog_source"], "override")
     self.assertEqual(note_file.read_text(encoding="utf-8"), notes + "\n")
 
   def test_unsafe_version_name_overrides_fail_without_modifying_gradle(self) -> None:
@@ -175,6 +250,9 @@ class BumpVersionTest(unittest.TestCase):
         self.assertEqual(self.gradle_file.read_text(encoding="utf-8"), content)
 
   def test_github_output_and_cli_main(self) -> None:
+    self.changelogs_dir.mkdir(parents=True)
+    next_file = self.changelogs_dir / "next.txt"
+    next_file.write_text("- Shipped from next.txt\n", encoding="utf-8")
     output_file = self.root / "github_output.txt"
     stdout = io.StringIO()
     with contextlib.redirect_stdout(stdout):
@@ -183,14 +261,13 @@ class BumpVersionTest(unittest.TestCase):
           str(self.gradle_file),
           "--changelogs-dir",
           str(self.changelogs_dir),
-          "--release-notes",
-          "- Bug fixes",
           "--github-output",
           str(output_file),
       ])
     self.assertEqual(code, 0)
     self.assertIn("21 -> 22", stdout.getvalue())
     self.assertIn("2.1.6 -> 2.1.7", stdout.getvalue())
+    self.assertIn("changelog=next", stdout.getvalue())
     expected_note = (self.changelogs_dir / "22.txt").as_posix()
     self.assertEqual(
         output_file.read_text(encoding="utf-8").splitlines(),
@@ -200,7 +277,14 @@ class BumpVersionTest(unittest.TestCase):
             "old_version_name=2.1.6",
             "new_version_name=2.1.7",
             f"changelog_path={expected_note}",
+            f"next_changelog_path={next_file.as_posix()}",
+            "changelog_source=next",
         ],
+    )
+    self.assertEqual(next_file.read_text(encoding="utf-8"), "")
+    self.assertEqual(
+        (self.changelogs_dir / "22.txt").read_text(encoding="utf-8"),
+        "- Shipped from next.txt\n",
     )
 
 

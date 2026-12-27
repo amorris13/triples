@@ -9,7 +9,7 @@ on:
         type: string
         default: ""
       release_notes:
-        description: "Optional en-US Play Store release notes (max 500 characters)"
+        description: "Optional en-US Play Store release notes override (max 500 chars; defaults to changelogs/next.txt or generic fallback)"
         required: false
         type: string
         default: ""
@@ -67,12 +67,13 @@ jobs:
           NEW_VERSION_CODE: ${{ steps.bump.outputs.new_version_code }}
           NEW_VERSION_NAME: ${{ steps.bump.outputs.new_version_name }}
           CHANGELOG_PATH: ${{ steps.bump.outputs.changelog_path }}
+          NEXT_CHANGELOG_PATH: ${{ steps.bump.outputs.next_changelog_path }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app/build.gradle
-          if [ -n "$CHANGELOG_PATH" ]; then
-            git add "$CHANGELOG_PATH"
+          git add app/build.gradle "$CHANGELOG_PATH"
+          if [ -n "$NEXT_CHANGELOG_PATH" ]; then
+            git add "$NEXT_CHANGELOG_PATH"
           fi
           git commit -m "Increment versionCode to ${NEW_VERSION_CODE} and versionName to ${NEW_VERSION_NAME}"
           git push origin HEAD:master
@@ -120,6 +121,7 @@ jobs:
           NEW_VERSION_NAME: ${{ steps.bump.outputs.new_version_name }}
           COMMIT_SHA: ${{ steps.push.outputs.sha }}
           CHANGELOG_PATH: ${{ steps.bump.outputs.changelog_path }}
+          CHANGELOG_SOURCE: ${{ steps.bump.outputs.changelog_source }}
         run: |
           {
             echo "### Beta Release Published"
@@ -130,7 +132,5 @@ jobs:
             echo "| Version code | \`${OLD_VERSION_CODE}\` -> \`${NEW_VERSION_CODE}\` |"
             echo "| Version name | \`${OLD_VERSION_NAME}\` -> \`${NEW_VERSION_NAME}\` |"
             echo "| Commit | \`${COMMIT_SHA}\` |"
-            if [ -n "$CHANGELOG_PATH" ]; then
-              echo "| Changelog | \`${CHANGELOG_PATH}\` |"
-            fi
+            echo "| Changelog | \`${CHANGELOG_PATH}\` (\`${CHANGELOG_SOURCE}\`) |"
           } >> "$GITHUB_STEP_SUMMARY"

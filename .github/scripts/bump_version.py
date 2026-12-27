@@ -16,6 +16,8 @@ VERSION_NAME_RE = re.compile(
     re.MULTILINE,
 )
 MAX_RELEASE_NOTES_LEN = 500
+DEFAULT_RELEASE_NOTES = "- Bug fixes and performance improvements."
+NEXT_CHANGELOG_FILENAME = "next.txt"
 
 
 def validate_version_name_override(raw_version_name: str) -> str:
@@ -29,13 +31,20 @@ def validate_version_name_override(raw_version_name: str) -> str:
   return raw_version_name.strip()
 
 
-def validate_release_notes(raw_release_notes: str) -> str:
-  """Validate optional Play Store release notes (max 500 characters)."""
+def validate_release_notes(
+    raw_release_notes: str, source_label: str = "release_notes"
+) -> str:
+  """Validate Play Store release notes (max 500 characters)."""
   release_notes = raw_release_notes.strip()
   if len(release_notes) > MAX_RELEASE_NOTES_LEN:
+    hint = (
+        f" (trim {source_label} or pass release_notes override)"
+        if source_label.endswith(NEXT_CHANGELOG_FILENAME)
+        else ""
+    )
     raise ValueError(
-        f"release_notes is {len(release_notes)} characters, exceeding Google "
-        f"Play's {MAX_RELEASE_NOTES_LEN}-character limit"
+        f"{source_label} is {len(release_notes)} characters, exceeding Google "
+        f"Play's {MAX_RELEASE_NOTES_LEN}-character limit{hint}"
     )
   return release_notes
 
@@ -47,12 +56,25 @@ def bump_version(
     release_notes: str = "",
     github_output: Path | str | None = None,
 ) -> dict[str, str]:
-  """Validate inputs, bump versionCode/versionName, and optionally write notes."""
+  """Validate inputs, bump versionCode/versionName, and promote release notes."""
   gradle_path = Path(gradle_file)
   changelogs_path = Path(changelogs_dir)
 
   validated_override = validate_version_name_override(version_name_override)
-  validated_notes = validate_release_notes(release_notes)
+  validated_override_notes = validate_release_notes(release_notes, "release_notes")
+
+  next_file = changelogs_path / NEXT_CHANGELOG_FILENAME
+  raw_next = next_file.read_text(encoding="utf-8") if next_file.exists() else None
+
+  if validated_override_notes:
+    final_notes = validated_override_notes
+    changelog_source = "override"
+  elif raw_next is not None and raw_next.strip():
+    final_notes = validate_release_notes(raw_next, next_file.as_posix())
+    changelog_source = "next"
+  else:
+    final_notes = DEFAULT_RELEASE_NOTES
+    changelog_source = "default"
 
   with gradle_path.open("r", encoding="utf-8", newline="") as f:
     content = f.read()
@@ -114,13 +136,16 @@ def bump_version(
   with gradle_path.open("w", encoding="utf-8", newline="") as f:
     f.write(updated_content)
 
-  changelog_output = ""
-  if validated_notes:
-    changelogs_path.mkdir(parents=True, exist_ok=True)
-    note_file = changelogs_path / f"{new_version_code}.txt"
-    with note_file.open("w", encoding="utf-8", newline="\n") as f:
-      f.write(validated_notes + "\n")
-    changelog_output = note_file.as_posix()
+  changelogs_path.mkdir(parents=True, exist_ok=True)
+  note_file = changelogs_path / f"{new_version_code}.txt"
+  with note_file.open("w", encoding="utf-8", newline="\n") as f:
+    f.write(final_notes + "\n")
+  changelog_output = note_file.as_posix()
+
+  next_changelog_output = ""
+  if raw_next is not None and raw_next != "":
+    next_file.write_text("", encoding="utf-8")
+    next_changelog_output = next_file.as_posix()
 
   result = {
       "old_version_code": str(old_version_code),
@@ -128,6 +153,8 @@ def bump_version(
       "old_version_name": old_version_name,
       "new_version_name": new_version_name,
       "changelog_path": changelog_output,
+      "next_changelog_path": next_changelog_output,
+      "changelog_source": changelog_source,
   }
 
   if github_output:
@@ -161,7 +188,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
   parser.add_argument(
       "--release-notes",
       default=os.environ.get("RELEASE_NOTES", ""),
-      help="Optional en-US release notes (max 500 chars).",
+      help="Optional en-US release notes override (max 500 chars).",
   )
   parser.add_argument(
       "--github-output",
@@ -188,7 +215,8 @@ def main(argv: list[str] | None = None) -> int:
   print(
       f"Bumped versionCode {result['old_version_code']} -> "
       f"{result['new_version_code']}, versionName "
-      f"{result['old_version_name']} -> {result['new_version_name']}"
+      f"{result['old_version_name']} -> {result['new_version_name']} "
+      f"(changelog={result['changelog_source']})"
   )
   return 0
 
