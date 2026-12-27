@@ -44,7 +44,6 @@ class BumpVersionTest(unittest.TestCase):
             "new_version_code": "22",
             "old_version_name": "2.1.6",
             "new_version_name": "2.1.7",
-            "rollout": "1.0",
             "changelog_path": "",
         },
     )
@@ -121,32 +120,6 @@ class BumpVersionTest(unittest.TestCase):
     note_file = Path(result["changelog_path"])
     self.assertEqual(note_file.read_text(encoding="utf-8"), notes + "\n")
 
-  def test_invalid_rollout_values_fail_without_modifying_gradle(self) -> None:
-    for bad_rollout in ("0", "0.0", "-0.1", "1.1", "abc", "NaN"):
-      with self.subTest(rollout=bad_rollout):
-        with self.assertRaises(ValueError):
-          bump_version.bump_version(
-              gradle_file=self.gradle_file,
-              changelogs_dir=self.changelogs_dir,
-              rollout=bad_rollout,
-          )
-        self.assertEqual(
-            self.gradle_file.read_text(encoding="utf-8"),
-            self.real_gradle_content,
-        )
-
-  def test_valid_rollout_values(self) -> None:
-    cases = [("", "1.0"), ("1", "1"), ("1.0", "1.0"), ("0.1", "0.1"), ("0.25", "0.25")]
-    for raw, expected in cases:
-      with self.subTest(rollout=raw):
-        self.gradle_file.write_text(self.real_gradle_content, encoding="utf-8")
-        result = bump_version.bump_version(
-            gradle_file=self.gradle_file,
-            changelogs_dir=self.changelogs_dir,
-            rollout=raw,
-        )
-        self.assertEqual(result["rollout"], expected)
-
   def test_unsafe_version_name_overrides_fail_without_modifying_gradle(self) -> None:
     for bad_name in ('2.1.7"', "2.1.7\\", "2.1.$7", "2.1.7\n2.1.8", "2.1.7\r"):
       with self.subTest(version_name=bad_name):
@@ -210,8 +183,6 @@ class BumpVersionTest(unittest.TestCase):
           str(self.gradle_file),
           "--changelogs-dir",
           str(self.changelogs_dir),
-          "--rollout",
-          "0.25",
           "--release-notes",
           "- Bug fixes",
           "--github-output",
@@ -228,7 +199,6 @@ class BumpVersionTest(unittest.TestCase):
             "new_version_code=22",
             "old_version_name=2.1.6",
             "new_version_name=2.1.7",
-            "rollout=0.25",
             f"changelog_path={expected_note}",
         ],
     )
