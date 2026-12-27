@@ -68,10 +68,9 @@
   <string name="settings">Settings</string>
   <string name="date_played">DATE PLAYED</string>
   <string name="time_taken">TIME TAKEN</string>
-  <string name="sign_in_why">Sign in with Google to share your scores with your friends.</string>
+  <string name="sign_in_why">Sign in to Play Games to sync progress, leaderboards, and achievements.</string>
   <string name="leaderboards">Leaderboards</string>
   <string name="achievements">Achievements</string>
-  <string name="signout">Sign Out</string>
   <string name="time_remaining">TIME REMAINING</string>
   <string name="triples_found">TRIPLES FOUND</string>
   <string name="drawer_open">Open navigation drawer</string>
@@ -167,18 +166,16 @@
   <string name="daily_hints_used_suffix">(hints used)</string>
 
   <string name="account_settings">Account</string>
-  <string name="account_user_title">User</string>
+  <string name="account_user_title">Play Games</string>
   <string name="account_not_signed_in">Not signed in</string>
+  <string name="account_signed_in">Signed in</string>
   <string name="account_signed_in_as">Signed in as %1$s</string>
   <string name="account_sign_in">Sign In</string>
-  <string name="account_sign_out">Sign Out</string>
   <string name="account_delete_data_title">Delete All Data</string>
   <string name="account_delete_data_summary">Permanently delete all local and cloud game data</string>
   <string name="account_delete_data_dialog_title">Delete all data</string>
   <string name="account_delete_data_dialog_message">This will permanently delete all your game statistics and progress from both this device and the cloud. This action cannot be undone. Confirm deletion</string>
   <string name="account_delete_button">Delete</string>
-
-  <string name="pref_explicit_sign_out">pref_explicit_sign_out</string>
 
   <string name="incorrect_triples_snackbar_message">Two incorrect triples in a row. Show explanation?</string>
   <string name="incorrect_triples_snackbar_action">Show</string>

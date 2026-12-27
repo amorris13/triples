@@ -114,26 +114,30 @@ public class SettingsFragment extends PreferenceFragmentCompat {
     if (activity == null) return;
 
     Preference userPref = findPreference("account_user");
-    Preference signInOutPref = findPreference("account_signin_out");
+    Preference signInPref = findPreference("account_sign_in");
     Preference deleteDataPref = findPreference("account_delete_data");
 
     if (activity.isSignedIn()) {
       String info = activity.getSignedInUserInfo();
-      userPref.setSummary(getString(R.string.account_signed_in_as, info != null ? info : ""));
-      signInOutPref.setTitle(R.string.account_sign_out);
-      signInOutPref.setOnPreferenceClickListener(
-          preference -> {
-            activity.signOut();
-            return true;
-          });
+      if (info != null && !info.isEmpty()) {
+        userPref.setSummary(getString(R.string.account_signed_in_as, info));
+      } else {
+        userPref.setSummary(R.string.account_signed_in);
+      }
+      if (signInPref != null) {
+        signInPref.setVisible(false);
+      }
     } else {
       userPref.setSummary(R.string.account_not_signed_in);
-      signInOutPref.setTitle(R.string.account_sign_in);
-      signInOutPref.setOnPreferenceClickListener(
-          preference -> {
-            activity.signIn();
-            return true;
-          });
+      if (signInPref != null) {
+        signInPref.setVisible(true);
+        signInPref.setTitle(R.string.account_sign_in);
+        signInPref.setOnPreferenceClickListener(
+            preference -> {
+              activity.signIn();
+              return true;
+            });
+      }
     }
 
     deleteDataPref.setOnPreferenceClickListener(

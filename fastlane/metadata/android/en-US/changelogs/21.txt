@@ -1,1 +1,2 @@
 - Cloud saves and syncs now run in the background with automatic size-limit protection and error logging.
+- Migrated fully to Google Play Games Services v2 for seamless automatic sign-in and updated Play Games account settings.

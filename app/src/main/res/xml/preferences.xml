@@ -65,7 +65,7 @@
         android:selectable="false"/>
 
     <androidx.preference.Preference
-        android:key="account_signin_out"
+        android:key="account_sign_in"
         android:title="@string/account_sign_in" />
 
     <androidx.preference.Preference

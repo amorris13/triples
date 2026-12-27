@@ -490,9 +490,6 @@ public abstract class BaseGameActivity extends BaseTriplesActivity
     shouldSubmitScoreOnSignIn = false;
   }
 
-  @Override
-  public void onSignOut() {}
-
   public void newGame(View view) {
     Intent newGameIntent = createNewGame();
     logGameEvent(AnalyticsConstants.Event.NEW_GAME);

@@ -100,10 +100,4 @@ public class StatisticsActivity extends BaseTriplesActivity {
     super.onSignInSucceeded();
     invalidateOptionsMenu();
   }
-
-  @Override
-  public void onSignOut() {
-    super.onSignOut();
-    invalidateOptionsMenu();
-  }
 }
