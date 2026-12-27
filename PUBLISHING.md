@@ -31,10 +31,9 @@ You need to provide your release keystore and its credentials.
 
 ## How to Trigger a Release
 
-1.  Update the `versionCode` and `versionName` in `app/build.gradle` if necessary.
-2.  Commit and push your changes.
-3.  Go to the **Actions** tab in your GitHub repository.
-4.  Select the **Publish to Play Store** workflow on the left.
-5.  Click the **Run workflow** button.
-
-The workflow will build the signed AAB and upload it, along with the metadata in the `fastlane/metadata/` directory, to the Beta track in the Google Play Console.
+1.  Go to the **Actions** tab in your GitHub repository.
+2.  Select the **Publish to Play Store** workflow on the left.
+3.  Click **Run workflow** and optionally configure:
+    -   **`version_name`**: Explicit `versionName` override (leave blank to auto-bump the patch version, e.g. `2.1.6` → `2.1.7`).
+    -   **`release_notes`**: Optional `en-US` Play Store release notes override (max 500 characters). When left blank, the workflow promotes `fastlane/metadata/android/en-US/changelogs/next.txt` to `<new_version_code>.txt` and clears `next.txt`; if `next.txt` is also empty, it writes `- Bug fixes and performance improvements.` instead.
+4.  The workflow always checks out `master`, validates secrets and inputs, increments `versionCode` and `versionName` in `app/build.gradle`, writes `fastlane/metadata/android/en-US/changelogs/<new_version_code>.txt` (and clears `next.txt` if it had content), commits and pushes those changes directly to `master`, then builds the signed AAB from `master` and uploads it (with `fastlane/metadata/`) to the Beta track in Google Play Console.

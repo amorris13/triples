@@ -9,9 +9,9 @@ This project uses Spotless to enforce code formatting. Always run the following 
 
 ## Release Notes (Changelogs)
 When making significant changes to the app, you must update the release notes.
-1. Locate the changelog directory for the relevant locale (e.g., `fastlane/metadata/android/en-US/changelogs/`).
-2. Create or update a text file named exactly after the current `versionCode` found in `app/build.gradle` (e.g., `13.txt`).
-3. Alternatively, you can update `default.txt` in the same directory to provide a fallback changelog.
+1. Append concise, user-facing bullet points to `fastlane/metadata/android/en-US/changelogs/next.txt` (keep the total file within Google Play's 500-character limit).
+2. Do not create a version-numbered changelog file manually—the **Publish to Play Store** GitHub Actions workflow automatically promotes `next.txt` to `<new_version_code>.txt` and clears `next.txt` on release.
+3. If `next.txt` is empty when publishing (and no `release_notes` override input is passed), the workflow writes `- Bug fixes and performance improvements.` to `<new_version_code>.txt`.
 
 ## Testing
 To ensure the stability of the application, you must run tests before submitting any changes.
